@@ -5,7 +5,7 @@ in **PureBasic**. The goal is to reproduce the behaviour of id Software's
 **Linux Doom 1.10** — software renderer, fixed-point arithmetic, 35 Hz game
 ticks and WAD compatibility — rather than to reimagine it.
 
-> **Status: `0.3.0` — M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 partial development slice in the working tree; this M4-01 slice adds no commit/tag.**
+> **Status: `0.3.0` — M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 partial development slices in the working tree; neither M4 slice adds a commit/tag.**
 > This release scope is a **wall-only textured preview**, not a playable Doom
 > engine. The executable validates a WAD read-only, decodes `PLAYPAL`,
 > `COLORMAP`, `PNAMES`, `TEXTURE1`/`TEXTURE2`, composes wall textures and flat/
@@ -34,36 +34,50 @@ ticks and WAD compatibility — rather than to reimagine it.
 > The opt-in `--show-planes <ExMy>` preview presents combined walls+floors+
 > ceilings for E1M1/E1M2/E4M1 at 3x nearest-neighbour.
 >
+> M4-02 adds the episode sky pass inside the same creation-order `R_DrawPlanes`
+> loop: `E1My` selects `SKY1`-`SKY4`, and only marked `F_SKY1` visplane bands are
+> drawn through the composed sky texture with the vanilla `ANGLETOSKYSHIFT`
+> column mapping, `skytexturemid` vertical policy and `COLORMAP[0]` regardless of
+> sector light. Indoor frames without visible marked bands stay byte-identical to
+> `--show-planes` and compose no sky resource. The opt-in `--show-sky <ExMy>`
+> preview presents the combined walls+flats+sky frame at 3x.
+>
 > Actual Windows results: synthetic release suite 39 cases/444 assertions/0
 > failures; owner RI04 1 case/149 assertions/0 failures; M4-01 unit PL01-PL60
 > 60 cases/211 assertions/0 failures; synthetic PI01-PI03 3 cases/76 assertions/
-> 0 failures; owner PI04 1 case/150 assertions/0 failures. Frozen M3-04 values and
+> 0 failures; owner PI04 1 case/150 assertions/0 failures; M4-02 unit SK01-SK48
+> 48 cases/349 assertions/0 failures; synthetic SI01-SI03 3 cases/140 assertions/
+> 0 failures; owner SI04 1 case/85 assertions/0 failures. Frozen M3-04 values and
 > M3-05 debug frame hashes (`4A923E4D357C7BD1`, `0C9627E5C2FD8D35`,
 > `9AEB8BDD16834359`) remain reproduced. Owner textured frame observations
 > `183BA53FCECECBC8` (E1M1), `835A0339A38B190E` (E1M2) and
 > `03B5C8CFA517FC7E` (E4M1) repeat byte-identically and are **NOT LOCKED**:
 > independent raw-PATCH composition, exhaustive raw COLORMAP and bounded
 > first-span column/row samples agree, but a complete same-camera C wall-only
-> image comparison is **REFERENCE UNAVAILABLE**. New owner combined wall+flat
-> frame hashes `B6C3BD9880758292` (E1M1), `D32BD22FF01A9BBB` (E1M2) and
-> `0AFA2E970F9C08C8` (E4M1) are printed **NOT LOCKED** pending an independent
-> same-camera source comparison; explicit coverage/counter audits are reported.
-> Full Windows regression scripts run **211/211 checks** without an IWAD and
-> **291/291 checks** with the owner IWAD, both exit 0; seven `--show-planes` CLI
-> smoke cases (13 assertions) pass alongside all prior suites. Real GUI previews
-> E1M1/E1M2/E4M1 open at a 960x600 client area, close with exit 0, and captured
-> client frames visually confirm textured floors/ceilings with deferred black
-> `F_SKY1` background and no observed wall overwrite/striping (screenshots kept
-> only in ignored temp storage, not committed).
+> image comparison is **REFERENCE UNAVAILABLE**. Owner combined wall+flat frame
+> hashes `B6C3BD9880758292` (E1M1), `D32BD22FF01A9BBB` (E1M2) and
+> `0AFA2E970F9C08C8` (E4M1) remain **NOT LOCKED**. The new owner sky frame hash
+> `DF874858F45C8DCA` (E4M1, SKY4, 71 bands/1191 pixels) is likewise observed
+> **NOT LOCKED** pending an independent same-camera source comparison. Aggregate
+> harness totals are **846 cases / 6,882 assertions / 0 failures** without an IWAD
+> and **856 cases / 7,924 assertions / 0 failures** with the owner IWAD. Full
+> Windows regression scripts run **247/247 checks** without an IWAD and
+> **334/334 checks** with the owner IWAD, both exit 0; seven `--show-sky` CLI
+> smoke cases (14 assertions) plus help coverage pass alongside all prior
+> suites. Real GUI previews E1M1/E1M2/E4M1 open at a 960x600 client area, close
+> with exit 0; E1M1/E1M2 sky-mode captures are pixel-identical to the legacy
+> preview, while E4M1 differs in exactly the 1191 sky pixels (10,719 scaled RGBA
+> samples) inside the marked band. Screenshots are kept only in ignored build
+> storage, not committed.
 >
-> Missing intentionally: deferred sky pixel texture, sprites/weapons,
-> two-sided masked midtexture back-to-front overlay, animation, gameplay,
-> audio/saves/demos and verified Linux x64. `<128`-height texture rows use the
-> documented bounded modulo fallback; uncovered mask0 texels follow the composed
-> index0/mask0 policy. CPU timing is a wall-only preview metric, not a Doom FPS
-> claim. Linux x64 runtime is **NOT RUN**. The prior owner release already has
-> release tags v0.0.1-v0.3.0 (all annotated; v0.3.0 dated 2026-11-27); this
-> M4-01 slice adds no commit, tag or push.
+> Missing intentionally: sprites/weapons, two-sided masked midtexture
+> back-to-front overlay, animation, gameplay, audio/saves/demos and verified
+> Linux x64. `<128`-height texture rows use the documented bounded modulo
+> fallback; uncovered mask0 texels follow the composed index0/mask0 policy. CPU
+> timing is a wall-only preview metric, not a Doom FPS claim. Linux x64 runtime
+> is **NOT RUN**. The prior owner release already has release tags
+> v0.0.1-v0.3.0 (all annotated; v0.3.0 dated 2026-11-27); these M4 slices add no
+> commit, tag or push.
 
 ## Legal notice
 
@@ -200,6 +214,15 @@ repository.
 # Build the optional M4-01 real-IWAD combined walls+flats tests (PI04)
 ./scripts/build.ps1 -PlaneIwadTest
 
+# Build the M4-02 sky mapping/frame/cache unit tests (SK01-SK48)
+./scripts/build.ps1 -SkyTest
+
+# Build the M4-02 synthetic sky integration tests (SI01-SI03)
+./scripts/build.ps1 -SkyIntegrationTest
+
+# Build the optional M4-02 real-IWAD sky/source-sampling tests (SI04)
+./scripts/build.ps1 -SkyIwadTest
+
 # Explicit compiler selection
 ./scripts/build.ps1 -CompilerPath 'C:\Program Files\PureBasic\Compilers\pbcompiler.exe'
 ```
@@ -315,6 +338,15 @@ repository.
 # Build the optional M4-01 real-IWAD combined walls+flats tests (PI04)
 ./scripts/build.sh --plane-iwad-test
 
+# Build the M4-02 sky mapping/frame/cache unit tests (SK01-SK48)
+./scripts/build.sh --sky-test
+
+# Build the M4-02 synthetic sky integration tests (SI01-SI03)
+./scripts/build.sh --sky-integration-test
+
+# Build the optional M4-02 real-IWAD sky/source-sampling tests (SI04)
+./scripts/build.sh --sky-iwad-test
+
 # Explicit compiler selection
 PB_COMPILER=/opt/purebasic/compilers/pbcompiler ./scripts/build.sh
 ```
@@ -336,9 +368,10 @@ integration (WI01-WI03), the M3-06 textured wall-column/`COLORMAP` lighting suit
 (WT01-WT60), its synthetic texture/frame integration (TI01-TI03), the M3-07
 release integration matrix (MR01-MR36 + RI01-RI03), BEN01 wall-only frame timing,
 the M4-01 visplane/real-flat/`zlight` suite (PL01-PL60), its synthetic combined
-wall+flat integration (PI01-PI03), and all optional IWAD harnesses (NOT RUN
-without a supplied path; M4-01 PI04 included), plus smoke
-tests against the produced executable. They need no game data and no graphical
+wall+flat integration (PI01-PI03), the M4-02 sky mapping/frame/cache suite
+(SK01-SK48), its synthetic sky integration (SI01-SI03), and all optional IWAD
+harnesses (NOT RUN without a supplied path; M4-01 PI04 and M4-02 SI04 included),
+plus smoke tests against the produced executable. They need no game data and no graphical
 display for the synthetic suite; no window is opened by the automated suite
 without an explicit IWAD path. `--show-title`, `--show-walls` and
 `--show-textured-walls` remain owner/GUI interactive checks; Windows GUI smoke is
@@ -380,6 +413,9 @@ DoomPB --iwad <path> --show-planes <ExMy>
                                         Render the M4-01 combined walls+
                                         floors+ceilings frame at 3x; F_SKY1
                                         stays deferred background.
+DoomPB --iwad <path> --show-sky <ExMy>
+                                        Render the M4-02 combined walls+
+                                        flats+episode-sky frame at 3x.
 DoomPB                                   Print the bootstrap status and exit.
 ```
 
@@ -397,8 +433,12 @@ invalid map or a graphics failure is reported with a non-zero exit code.
 `--show-planes <ExMy>` builds the same online M3 visibility/plane chronology as
 the headless M4-01 frame, loads only used non-sky 64x64 flats, draws floors and
 ceilings after the textured walls with `zlight[16][128]`/`COLORMAP` remapping,
-and leaves `F_SKY1` regions deferred rather than substituting a flat texture. It
-still has no sky pixel texture, masked-midtexture back-to-front overlay, sprites,
+and leaves `F_SKY1` regions deferred rather than substituting a flat texture.
+`--show-sky <ExMy>` reuses the same wall+flat frame but draws only marked
+`F_SKY1` visplane bands through the episode texture (`SKY1`-`SKY4`), with exact
+vanilla angle/vertical/width-mask sampling and `COLORMAP[0]`. A frame with no
+visible marked band is byte-identical to `--show-planes` and composes no sky
+texture. Neither preview has masked-midtexture back-to-front overlay, sprites,
 weapon or gameplay overlay.
 
 | Exit code | Meaning |

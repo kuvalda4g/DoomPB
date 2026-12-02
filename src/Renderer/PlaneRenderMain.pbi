@@ -94,6 +94,9 @@ XIncludeFile "Planes.pbi"
 XIncludeFile "PlaneMapping.pbi"
 XIncludeFile "PlaneFlatCache.pbi"
 XIncludeFile "PlaneDraw.pbi"
+XIncludeFile "SkyMapping.pbi"
+XIncludeFile "SkyTextureCache.pbi"
+XIncludeFile "SkyDraw.pbi"
 
 #PLANERENDER_Magic = $504C4D31
 #PLANERENDER_MaxSpans = 200000
@@ -206,6 +209,32 @@ Structure PlaneRenderResult
   Hash.q
   FrameWidth.l
   FrameHeight.l
+  ; M4-02 sky extension; all zero in legacy --show-planes mode.
+  SkyEnabled.l
+  SkyEpisode.l
+  SkyTextureIndex.l
+  SkyTextureWidth.l
+  SkyTextureHeight.l
+  SkyWidthMask.l
+  SkyComposed.l
+  SkyTextureAllocations.l
+  SkyMaskAllocations.l
+  SkyNonEmptyVisplanes.l
+  SkyEmptyVisplanes.l
+  SkyMarkedBands.l
+  SkyMarkedPixels.l
+  SkyDrawnBands.l
+  SkyDrawnPixels.l
+  SkySampledTexels.l
+  SkyShortHeightFallbacks.l
+  SkyUncoveredTexels.l
+  SkyOverlapAttempts.l
+  SkyOutOfBoundsAttempts.l
+  SkyWallUnique.l
+  SkyRegularUnique.l
+  SkySkyUnique.l
+  SkyUncoveredPixels.l
+  SkyMaskBytes.q
 EndStructure
 
 Global gPlaneRenderMain_LastError.s = ""
@@ -335,7 +364,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                              *Target.FrameBuffer,
                              *Result.PlaneRenderResult,
                              RequirePlanePixels.i = #False,
-                             *Trace.PlaneSpanTrace = 0)
+                             *Trace.PlaneSpanTrace = 0,
+                             *Sky.SkyConfig = 0)
   Protected cameraX.l = 0
   Protected cameraY.l = 0
   Protected cameraHeading.q = 0
@@ -413,6 +443,38 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   Protected wallCoveredPixels.l = 0
   Protected nonzeroBytes.l = 0
   Protected zeroBytes.l = 0
+  ; M4-02 sky locals.
+  Protected skyRequested.i = #False
+  Protected skyDrawEnabled.i = #False
+  Protected localSkyConfig.SkyConfig
+  Protected skyCache.SkyTextureCache
+  Protected skyCacheStarted.i = #False
+  Protected skyTally.SkyDrawTally
+  Protected skyContext.SkyDrawContext
+  Protected skyCoverageMemory.i = 0
+  Protected planeCoverageMemory.i = 0
+  Protected skyMaskAllocCount.l = 0
+  Protected skyBandsScan.l = 0
+  Protected skyPixelsScan.l = 0
+  Protected skyNonEmpty.l = 0
+  Protected skyEmpty.l = 0
+  Protected skyMarkedBands.l = 0
+  Protected skyMarkedPixels.l = 0
+  Protected skyDrawnBands.l = 0
+  Protected skyDrawnPixels.l = 0
+  Protected skySampledTexels.l = 0
+  Protected skyShortFallbacks.l = 0
+  Protected skyUncoveredTexels.l = 0
+  Protected skyOverlapAttempts.l = 0
+  Protected skyOutOfBounds.l = 0
+  Protected skyWallUnique.l = 0
+  Protected skyRegularUnique.l = 0
+  Protected skySkyUnique.l = 0
+  Protected skyUncoveredPixels.l = 0
+  Protected skyMaskOverlaps.l = 0
+  Protected skyMaskBytes.q = 0
+  Protected *skyContextPtr.SkyDrawContext = 0
+  Protected *planeCoveragePtr.Byte = 0
 
   ; Counters copied from the caller-owned plane/timeline frames before reset.
   Protected visplanes.l = 0
@@ -524,6 +586,18 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     PlaneRenderSetError("PlaneRenderFrame: supplied plane span trace is not initialized.")
     ProcedureReturn #False
   EndIf
+  If *Sky <> 0
+    If SkyConfigIsValid(*Sky) = #False
+      PlaneRenderSetError("PlaneRenderFrame: supplied sky config is not ready.")
+      ProcedureReturn #False
+    EndIf
+    If *Sky\Episode < 1 Or *Sky\Episode > 4 Or
+       *Sky\Name <> SkyTextureNameForEpisode(*Sky\Episode)
+      PlaneRenderSetError("PlaneRenderFrame: sky config episode/name is not a supported Ultimate Doom sky.")
+      ProcedureReturn #False
+    EndIf
+    skyRequested = #True
+  EndIf
 
   If WallViewGet(*View, @cameraX, @cameraY, @cameraHeading, @cameraViewZ) = #False
     PlaneRenderSetError("PlaneRenderFrame: cannot read wall view: " + WallViewLastError())
@@ -557,6 +631,46 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                             @visibilityAllocations) = #False
     failureText = "PlaneRenderFrame cannot read visibility counters: " + WallVisibilityLastError()
     Goto PlaneRenderFailure
+  EndIf
+
+  ; M4-02: scan the already-marked sky visplanes. The episode texture is
+  ; resolved/composed only when at least one nonempty marked band exists; an
+  ; indoor frame needs no sky resource and returns a byte-identical legacy frame.
+  If skyRequested
+    If SkyFrameScanBands(@planeFrame, @skyBandsScan, @skyPixelsScan,
+                         @skyNonEmpty, @skyEmpty) = #False
+      failureText = "PlaneRenderFrame sky band scan failed: " + SkyDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If skyBandsScan > 0
+      localSkyConfig\Magic = *Sky\Magic
+      localSkyConfig\Ready = *Sky\Ready
+      localSkyConfig\Episode = *Sky\Episode
+      localSkyConfig\MapNumber = *Sky\MapNumber
+      localSkyConfig\TextureIndex = *Sky\TextureIndex
+      localSkyConfig\TextureWidth = *Sky\TextureWidth
+      localSkyConfig\TextureHeight = *Sky\TextureHeight
+      localSkyConfig\WidthMask = *Sky\WidthMask
+      localSkyConfig\Name = *Sky\Name
+      If SkyConfigResolveTexture(@localSkyConfig, *Textures) = #False
+        failureText = "PlaneRenderFrame sky texture resolution failed: " + SkyMappingLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      skyCacheStarted = #True
+      If SkyTextureCacheReset(@skyCache) = #False
+        failureText = "PlaneRenderFrame sky cache initialization failed: " + SkyTextureCacheLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      If SkyTextureCacheBuild(@skyCache, *Textures, @localSkyConfig) = #False
+        failureText = "PlaneRenderFrame sky texture composition failed: " + SkyTextureCacheLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      If SkyDrawTallyReset(@skyTally) = #False
+        failureText = "PlaneRenderFrame sky tally initialization failed: " + SkyDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      skyDrawEnabled = #True
+    EndIf
   EndIf
 
   ; One owned legacy plan array for the whole frame, one textured-plan array.
@@ -706,6 +820,30 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   *coverage = coverageMemory
   FillMemory(*coverage, Int(#PLANERENDER_CoverageBytes), 0)
 
+  ; M4-02 mask/context setup happens only after the private frame and wall
+  ; coverage exist. Allocation stays outside every band/column/pixel loop.
+  If skyDrawEnabled
+    skyCoverageMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    planeCoverageMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    If skyCoverageMemory = 0 Or planeCoverageMemory = 0
+      failureText = "PlaneRenderFrame: out of memory for sky/plane coverage masks."
+      Goto PlaneRenderFailure
+    EndIf
+    FillMemory(skyCoverageMemory, Int(#PLANERENDER_CoverageBytes), 0)
+    FillMemory(planeCoverageMemory, Int(#PLANERENDER_CoverageBytes), 0)
+    skyMaskAllocCount = 2
+    skyMaskBytes = Int(#PLANERENDER_CoverageBytes) * 2
+    skyContext\Magic = #SKY_DrawContextMagic
+    skyContext\Config = @localSkyConfig
+    skyContext\Cache = @skyCache
+    skyContext\Colormap = *Colormap
+    skyContext\Target = @frame
+    skyContext\WallCoverage = *coverage
+    skyContext\SkyCoverage = skyCoverageMemory
+    skyContext\PlaneCoverage = planeCoverageMemory
+    skyContext\Tally = @skyTally
+  EndIf
+
   ; Chronological textured wall pass into the private frame: no sort/dedupe/BSP
   ; rewalk; coverage=1 for each painted pixel via the optional mask.
   For segmentCount = 0 To spanCount - 1
@@ -740,8 +878,13 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   ; PlaneDrawPlanes publishes only on full success. The frame's vertical clip for
   ; plane drawing is the private PlaneFrame's cached tables and spanstart, not the
   ; wall clip. Draw after the complete wall pass.
+  If skyDrawEnabled
+    *skyContextPtr = @skyContext
+    *planeCoveragePtr = planeCoverageMemory
+  EndIf
   If PlaneDrawPlanes(@planeFrame, @flatsCache, *Colormap, @zlight,
-                     @frame, *coverage, @planeTally, *Trace) = #False
+                     @frame, *coverage, @planeTally, *Trace,
+                     *skyContextPtr, *planeCoveragePtr) = #False
     failureText = "PlaneRenderFrame plane drawing failed: " + PlaneDrawLastError()
     Goto PlaneRenderFailure
   EndIf
@@ -768,7 +911,10 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                        @planeOpenedRows, @planeClosedRows, @planeRowCacheHits,
                        @planeRowCacheMisses, @planeColormapTexels,
                        @floorVisplanes, @ceilingVisplanes, @floorPixels,
-                       @ceilingPixels) = #False
+                       @ceilingPixels, @skyMarkedBands, @skyMarkedPixels,
+                       @skyDrawnBands, @skyDrawnPixels, @skySampledTexels,
+                       @skyShortFallbacks, @skyUncoveredTexels,
+                       @skyOverlapAttempts, @skyOutOfBounds) = #False
     failureText = "PlaneRenderFrame plane-draw statistics read failed: " + PlaneDrawLastError()
     Goto PlaneRenderFailure
   EndIf
@@ -794,6 +940,43 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     failureText = "PlaneRenderFrame wall coverage count " + Str(wallCoveredPixels) +
                   " disagrees with painted wall pixels " + Str(wallTally\DrawnPixels) + "."
     Goto PlaneRenderFailure
+  EndIf
+  If skyRequested And skyDrawEnabled = 0
+    ; No marked sky band: the frame is legacy-identical. Publish the diagnostic
+    ; layer split without allocating sky masks; sky contributes zero pixels.
+    skyWallUnique = wallCoveredPixels
+    skyRegularUnique = planePixels
+    skySkyUnique = 0
+    skyUncoveredPixels = Int(#PLANERENDER_FramePixelCount) - wallCoveredPixels - planePixels
+    If skyUncoveredPixels < 0
+      failureText = "PlaneRenderFrame no-sky layer split exceeds the 64,000-pixel frame."
+      Goto PlaneRenderFailure
+    EndIf
+  EndIf
+
+  ; M4-02 three-layer audit: wall, regular plane and sky marks are 0/1, disjoint,
+  ; and wall+plane+sky+uncovered must cover exactly 64,000 pixels.
+  If skyDrawEnabled
+    If SkyDrawAuditMasks(*coverage, skyCoverageMemory, planeCoverageMemory,
+                         @skyWallUnique, @skyRegularUnique, @skySkyUnique,
+                         @skyUncoveredPixels, @skyMaskOverlaps) = #False
+      failureText = "PlaneRenderFrame sky coverage audit failed: " + SkyDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If skyWallUnique <> wallCoveredPixels Or
+       skyRegularUnique <> planePixels Or skySkyUnique <> skyDrawnPixels
+      failureText = "PlaneRenderFrame layer counts disagree with painted wall/plane/sky pixels."
+      Goto PlaneRenderFailure
+    EndIf
+    If skyMarkedBands <> skyDrawnBands Or skyMarkedPixels <> skyDrawnPixels Or
+       skyBandsScan <> skyMarkedBands Or skyPixelsScan <> skyMarkedPixels
+      failureText = "PlaneRenderFrame marked/drawn sky band accounting disagrees."
+      Goto PlaneRenderFailure
+    EndIf
+    If skyDrawnPixels <= 0
+      failureText = "PlaneRenderFrame found marked sky bands but drew zero sky pixels."
+      Goto PlaneRenderFailure
+    EndIf
   EndIf
 
   ; Authoritative hash exactly over the private frame's 64,000 palette bytes.
@@ -827,7 +1010,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   allocationTotal = explicitAllocations + visibilityAllocations + clipAllocations +
                     tableAllocCount + zlightAllocCount + frameAllocCount +
                     coverageAllocCount + planeFrameAllocCount + timelineAllocCount +
-                    cacheAllocations + flatCacheAllocCount
+                    cacheAllocations + flatCacheAllocCount +
+                    skyCache\Allocations + skyMaskAllocCount
   *Result\SpanCount = spanCount
   *Result\SegmentCount = planCount
   *Result\TexturePlanCount = spanCount
@@ -921,6 +1105,36 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   *Result\Hash = spanHash
   *Result\FrameWidth = #PLANERENDER_FrameWidth
   *Result\FrameHeight = #PLANERENDER_FrameHeight
+  If skyRequested
+    *Result\SkyEnabled = 1
+    *Result\SkyEpisode = *Sky\Episode
+    *Result\SkyTextureIndex = -1
+    *Result\SkyNonEmptyVisplanes = skyNonEmpty
+    *Result\SkyEmptyVisplanes = skyEmpty
+    *Result\SkyMarkedBands = skyMarkedBands
+    *Result\SkyMarkedPixels = skyMarkedPixels
+    *Result\SkyDrawnBands = skyDrawnBands
+    *Result\SkyDrawnPixels = skyDrawnPixels
+    *Result\SkySampledTexels = skySampledTexels
+    *Result\SkyShortHeightFallbacks = skyShortFallbacks
+    *Result\SkyUncoveredTexels = skyUncoveredTexels
+    *Result\SkyOverlapAttempts = skyOverlapAttempts
+    *Result\SkyOutOfBoundsAttempts = skyOutOfBounds
+    *Result\SkyWallUnique = skyWallUnique
+    *Result\SkyRegularUnique = skyRegularUnique
+    *Result\SkySkyUnique = skySkyUnique
+    *Result\SkyUncoveredPixels = skyUncoveredPixels
+    *Result\SkyMaskBytes = skyMaskBytes
+    If skyDrawEnabled
+      *Result\SkyTextureIndex = localSkyConfig\TextureIndex
+      *Result\SkyTextureWidth = localSkyConfig\TextureWidth
+      *Result\SkyTextureHeight = localSkyConfig\TextureHeight
+      *Result\SkyWidthMask = localSkyConfig\WidthMask
+      *Result\SkyComposed = skyCache\Composed
+      *Result\SkyTextureAllocations = skyCache\Allocations
+      *Result\SkyMaskAllocations = skyMaskAllocCount
+    EndIf
+  EndIf
   *Result\Ready = 1
 
   ; Release local owning objects after publication; caller plane/timeline and
@@ -928,6 +1142,17 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   If *coverage <> 0
     FreeMemory(*coverage)
     *coverage = 0
+  EndIf
+  If skyCoverageMemory <> 0
+    FreeMemory(skyCoverageMemory)
+    skyCoverageMemory = 0
+  EndIf
+  If planeCoverageMemory <> 0
+    FreeMemory(planeCoverageMemory)
+    planeCoverageMemory = 0
+  EndIf
+  If skyCacheStarted
+    SkyTextureCacheReset(@skyCache)
   EndIf
   WallVerticalClipReset(@clip)
   WallScalelightTableReset(@table)
@@ -943,6 +1168,17 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   PlaneRenderFailure:
   If coverageMemory <> 0
     FreeMemory(coverageMemory)
+  EndIf
+  If skyCoverageMemory <> 0
+    FreeMemory(skyCoverageMemory)
+    skyCoverageMemory = 0
+  EndIf
+  If planeCoverageMemory <> 0
+    FreeMemory(planeCoverageMemory)
+    planeCoverageMemory = 0
+  EndIf
+  If skyCacheStarted
+    SkyTextureCacheReset(@skyCache)
   EndIf
   If frameStarted
     FrameBufferReset(@frame)
@@ -1370,6 +1606,110 @@ Procedure.s PlaneRenderGetHashText(*Result.PlaneRenderResult)
   EndIf
   gPlaneRenderMain_LastError = ""
   ProcedureReturn WallFrameHashHex64(*Result\Hash)
+EndProcedure
+
+; M4-02 sky statistics. Only explicit numeric fields are copied; the result owns
+; no sky texture, mask, config, WAD or catalog pointer.
+Procedure.i PlaneRenderGetSkyStats(*Result.PlaneRenderResult,
+                                   *SkyEnabled.Long, *SkyEpisode.Long,
+                                   *SkyTextureIndex.Long,
+                                   *SkyTextureWidth.Long, *SkyTextureHeight.Long,
+                                   *SkyWidthMask.Long, *SkyComposed.Long,
+                                   *SkyTextureAllocations.Long,
+                                   *SkyMaskAllocations.Long,
+                                   *SkyNonEmptyVisplanes.Long,
+                                   *SkyEmptyVisplanes.Long,
+                                   *SkyMarkedBands.Long, *SkyMarkedPixels.Long,
+                                   *SkyDrawnBands.Long, *SkyDrawnPixels.Long,
+                                   *SkySampledTexels.Long,
+                                   *SkyShortHeightFallbacks.Long,
+                                   *SkyUncoveredTexels.Long,
+                                   *SkyOverlapAttempts.Long,
+                                   *SkyOutOfBoundsAttempts.Long,
+                                   *SkyWallUnique.Long, *SkyRegularUnique.Long,
+                                   *SkySkyUnique.Long, *SkyUncoveredPixels.Long,
+                                   *SkyMaskBytes.Quad)
+  If PlaneRenderResultIsValid(*Result) = #False
+    PlaneRenderSetError("Plane render sky statistics: result is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *SkyEnabled <> 0
+    PokeL(*SkyEnabled, *Result\SkyEnabled)
+  EndIf
+  If *SkyEpisode <> 0
+    PokeL(*SkyEpisode, *Result\SkyEpisode)
+  EndIf
+  If *SkyTextureIndex <> 0
+    PokeL(*SkyTextureIndex, *Result\SkyTextureIndex)
+  EndIf
+  If *SkyTextureWidth <> 0
+    PokeL(*SkyTextureWidth, *Result\SkyTextureWidth)
+  EndIf
+  If *SkyTextureHeight <> 0
+    PokeL(*SkyTextureHeight, *Result\SkyTextureHeight)
+  EndIf
+  If *SkyWidthMask <> 0
+    PokeL(*SkyWidthMask, *Result\SkyWidthMask)
+  EndIf
+  If *SkyComposed <> 0
+    PokeL(*SkyComposed, *Result\SkyComposed)
+  EndIf
+  If *SkyTextureAllocations <> 0
+    PokeL(*SkyTextureAllocations, *Result\SkyTextureAllocations)
+  EndIf
+  If *SkyMaskAllocations <> 0
+    PokeL(*SkyMaskAllocations, *Result\SkyMaskAllocations)
+  EndIf
+  If *SkyNonEmptyVisplanes <> 0
+    PokeL(*SkyNonEmptyVisplanes, *Result\SkyNonEmptyVisplanes)
+  EndIf
+  If *SkyEmptyVisplanes <> 0
+    PokeL(*SkyEmptyVisplanes, *Result\SkyEmptyVisplanes)
+  EndIf
+  If *SkyMarkedBands <> 0
+    PokeL(*SkyMarkedBands, *Result\SkyMarkedBands)
+  EndIf
+  If *SkyMarkedPixels <> 0
+    PokeL(*SkyMarkedPixels, *Result\SkyMarkedPixels)
+  EndIf
+  If *SkyDrawnBands <> 0
+    PokeL(*SkyDrawnBands, *Result\SkyDrawnBands)
+  EndIf
+  If *SkyDrawnPixels <> 0
+    PokeL(*SkyDrawnPixels, *Result\SkyDrawnPixels)
+  EndIf
+  If *SkySampledTexels <> 0
+    PokeL(*SkySampledTexels, *Result\SkySampledTexels)
+  EndIf
+  If *SkyShortHeightFallbacks <> 0
+    PokeL(*SkyShortHeightFallbacks, *Result\SkyShortHeightFallbacks)
+  EndIf
+  If *SkyUncoveredTexels <> 0
+    PokeL(*SkyUncoveredTexels, *Result\SkyUncoveredTexels)
+  EndIf
+  If *SkyOverlapAttempts <> 0
+    PokeL(*SkyOverlapAttempts, *Result\SkyOverlapAttempts)
+  EndIf
+  If *SkyOutOfBoundsAttempts <> 0
+    PokeL(*SkyOutOfBoundsAttempts, *Result\SkyOutOfBoundsAttempts)
+  EndIf
+  If *SkyWallUnique <> 0
+    PokeL(*SkyWallUnique, *Result\SkyWallUnique)
+  EndIf
+  If *SkyRegularUnique <> 0
+    PokeL(*SkyRegularUnique, *Result\SkyRegularUnique)
+  EndIf
+  If *SkySkyUnique <> 0
+    PokeL(*SkySkyUnique, *Result\SkySkyUnique)
+  EndIf
+  If *SkyUncoveredPixels <> 0
+    PokeL(*SkyUncoveredPixels, *Result\SkyUncoveredPixels)
+  EndIf
+  If *SkyMaskBytes <> 0
+    PokeQ(*SkyMaskBytes, *Result\SkyMaskBytes)
+  EndIf
+  gPlaneRenderMain_LastError = ""
+  ProcedureReturn #True
 EndProcedure
 
 ; Deep numeric copy of the M3-05 wall plan stored for a processed span.

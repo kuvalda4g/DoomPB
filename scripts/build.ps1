@@ -27,6 +27,10 @@
     suite), -PlaneIntegrationTest (PI01-PI03 synthetic combined frames) and
     -PlaneIwadTest (optional PI04 owner-IWAD combined walls+flats).
 
+    M4-02 sky variant targets are -SkyTest (SK01-SK48 unit suite),
+    -SkyIntegrationTest (SI01-SI03 synthetic sky frames) and -SkyIwadTest
+    (optional SI04 owner-IWAD sky/source sampling).
+
 .PARAMETER Check
     Run only the PureBasic syntax check; no executable is produced.
 
@@ -153,6 +157,18 @@
 .PARAMETER PlaneIwadTest
     Build the optional M4-01 real-IWAD combined walls+flats integration test
     program (tests/integration/m4_plane_iwad_tests.pb) instead of the main executable.
+
+.PARAMETER SkyTest
+    Build the M4-02 sky mapping/frame/cache unit test program
+    (tests/unit/sky_render_tests.pb) instead of the main executable.
+
+.PARAMETER SkyIntegrationTest
+    Build the M4-02 synthetic sky integration test program
+    (tests/integration/m4_sky_tests.pb) instead of the main executable.
+
+.PARAMETER SkyIwadTest
+    Build the optional M4-02 real-IWAD sky integration/source-sampling test
+    program (tests/integration/m4_sky_iwad_tests.pb) instead of the main executable.
 
 .PARAMETER CompilerPath
     Explicit path (or command name) of pbcompiler. Overrides PB_COMPILER and
@@ -297,6 +313,9 @@ param(
     [switch]$PlaneTest,
     [switch]$PlaneIntegrationTest,
     [switch]$PlaneIwadTest,
+    [switch]$SkyTest,
+    [switch]$SkyIntegrationTest,
+    [switch]$SkyIwadTest,
     [switch]$M3ReleaseTest,
     [switch]$M3ReleaseIwadTest,
     [switch]$M3ReleaseBenchmark,
@@ -341,6 +360,9 @@ if ($WallTextureIwadTest) { $selectedTargets++ }
 if ($PlaneTest) { $selectedTargets++ }
 if ($PlaneIntegrationTest) { $selectedTargets++ }
 if ($PlaneIwadTest) { $selectedTargets++ }
+if ($SkyTest) { $selectedTargets++ }
+if ($SkyIntegrationTest) { $selectedTargets++ }
+if ($SkyIwadTest) { $selectedTargets++ }
 if ($M3ReleaseTest) { $selectedTargets++ }
 if ($M3ReleaseIwadTest) { $selectedTargets++ }
 if ($M3ReleaseBenchmark) { $selectedTargets++ }
@@ -352,6 +374,15 @@ if ($selectedTargets -gt 1) {
 if ($PlaneIwadTest) {
     $sourceFile = Join-Path $repoRoot 'tests\integration\m4_plane_iwad_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M4PlaneIwadTests.exe'
+} elseif ($SkyTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\unit\sky_render_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4SkyUnitTests.exe'
+} elseif ($SkyIntegrationTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_sky_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4SkyTests.exe'
+} elseif ($SkyIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_sky_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4SkyIwadTests.exe'
 } elseif ($PlaneIntegrationTest) {
     $sourceFile = Join-Path $repoRoot 'tests\integration\m4_plane_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M4PlaneTests.exe'

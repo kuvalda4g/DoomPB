@@ -68,6 +68,9 @@ WALL_TEXTURE_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M3WallTextureIwadTests"
 PLANE_TEST_BIN="${REPO_ROOT}/build/DoomPB-PlaneRenderTests"
 PLANE_INTEGRATION_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4PlaneTests"
 PLANE_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4PlaneIwadTests"
+SKY_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4SkyUnitTests"
+SKY_INTEGRATION_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4SkyTests"
+SKY_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4SkyIwadTests"
 M3_RELEASE_TEST_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseTests"
 M3_RELEASE_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseIwadTests"
 M3_RELEASE_BENCHMARK_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseBenchmark"
@@ -2404,6 +2407,262 @@ else
     fi
 fi
 
+printf '\n== M4-02 sky unit test build ==\n'
+run_build --check --sky-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-02 sky unit test syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-02 sky unit test syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 sky unit test syntax check failed.\n' >&2
+    exit 1
+fi
+run_build --sky-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-02 sky unit test build exits with 0\n'
+else
+    printf 'FAIL: M4-02 sky unit test build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 sky unit test build failed.\n' >&2
+    exit 1
+fi
+CHECKS=$((CHECKS + 1))
+if [ -f "${SKY_TEST_BIN}" ]; then
+    printf 'PASS: M4-02 sky unit test output exists: %s\n' "${SKY_TEST_BIN}"
+else
+    printf 'FAIL: M4-02 sky unit test output missing: %s\n' "${SKY_TEST_BIN}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 sky unit test output missing.\n' >&2
+    exit 1
+fi
+
+printf '\n== M4-02 sky mapping/frame/cache unit tests (SK01-SK48) ==\n'
+sky_unit_output="$("${SKY_TEST_BIN}" 2>&1)"
+sky_unit_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${sky_unit_status}" -eq 0 ]; then
+    printf 'PASS: synthetic M4-02 sky unit tests exit with 0\n'
+else
+    printf 'FAIL: synthetic M4-02 sky unit tests exit with %s\n' "${sky_unit_status}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${sky_unit_output}" | grep -Eq -- '^RESULT: PASS'; then
+    printf 'PASS: M4-02 SK01-SK48 reports PASS\n'
+else
+    printf 'FAIL: M4-02 sky unit suite did not report PASS\n%s\n' "${sky_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${sky_unit_output}" | grep -q -- 'Cases: 48, assertions: 349, failures: 0'; then
+    printf 'PASS: M4-02 unit suite runs 48 cases/349 assertions/0 failures\n'
+else
+    printf 'FAIL: M4-02 sky unit case/assertion totals differ\n%s\n' "${sky_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+for marker in 'CASE SK01:' 'CASE SK48:'; do
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_unit_output}" | grep -q -- "${marker}"; then
+        printf 'PASS: M4-02 unit suite actually executed %s\n' "${marker}"
+    else
+        printf 'FAIL: M4-02 sky unit execution marker %s missing\n%s\n' "${marker}" "${sky_unit_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+done
+
+printf '\n== M4-02 synthetic sky integration build ==\n'
+run_build --check --sky-integration-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-02 synthetic sky integration syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-02 synthetic sky integration syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 synthetic sky integration syntax check failed.\n' >&2
+    exit 1
+fi
+run_build --sky-integration-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-02 synthetic sky integration build exits with 0\n'
+else
+    printf 'FAIL: M4-02 synthetic sky integration build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 synthetic sky integration build failed.\n' >&2
+    exit 1
+fi
+CHECKS=$((CHECKS + 1))
+if [ -f "${SKY_INTEGRATION_TEST_BIN}" ]; then
+    printf 'PASS: M4-02 synthetic sky integration output exists: %s\n' "${SKY_INTEGRATION_TEST_BIN}"
+else
+    printf 'FAIL: M4-02 synthetic sky integration output missing: %s\n' "${SKY_INTEGRATION_TEST_BIN}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 synthetic sky integration output missing.\n' >&2
+    exit 1
+fi
+
+printf '\n== M4-02 synthetic sky integration tests (SI01-SI03) ==\n'
+sky_integration_output="$("${SKY_INTEGRATION_TEST_BIN}" 2>&1)"
+sky_integration_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${sky_integration_status}" -eq 0 ]; then
+    printf 'PASS: synthetic M4-02 sky integration tests exit with 0\n'
+else
+    printf 'FAIL: synthetic M4-02 sky integration tests exit with %s\n' "${sky_integration_status}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${sky_integration_output}" | grep -Eq -- '^RESULT: PASS'; then
+    printf 'PASS: M4-02 SI01-SI03 reports PASS\n'
+else
+    printf 'FAIL: M4-02 synthetic sky integration did not report PASS\n%s\n' "${sky_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${sky_integration_output}" | grep -q -- 'Cases: 3, assertions: 140, failures: 0'; then
+    printf 'PASS: M4-02 synthetic integration runs 3 cases/140 assertions/0 failures\n'
+else
+    printf 'FAIL: M4-02 synthetic sky integration case/assertion totals differ\n%s\n' "${sky_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+for marker in 'CASE SI01:' 'CASE SI02:' 'CASE SI03:'; do
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_integration_output}" | grep -q -- "${marker}"; then
+        printf 'PASS: M4-02 synthetic integration actually executed %s\n' "${marker}"
+    else
+        printf 'FAIL: M4-02 synthetic sky integration execution marker %s missing\n%s\n' "${marker}" "${sky_integration_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+done
+
+printf '\n== M4-02 optional IWAD sky integration build ==\n'
+run_build --check --sky-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-02 optional IWAD sky integration syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-02 optional IWAD sky integration syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 optional IWAD sky integration syntax check failed.\n' >&2
+    exit 1
+fi
+run_build --sky-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-02 optional IWAD sky integration build exits with 0\n'
+else
+    printf 'FAIL: M4-02 optional IWAD sky integration build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 optional IWAD sky integration build failed.\n' >&2
+    exit 1
+fi
+CHECKS=$((CHECKS + 1))
+if [ -f "${SKY_IWAD_TEST_BIN}" ]; then
+    printf 'PASS: M4-02 optional IWAD sky integration output exists: %s\n' "${SKY_IWAD_TEST_BIN}"
+else
+    printf 'FAIL: M4-02 optional IWAD sky integration output missing: %s\n' "${SKY_IWAD_TEST_BIN}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-02 optional IWAD sky integration output missing.\n' >&2
+    exit 1
+fi
+
+printf '\n== M4-02 optional IWAD sky integration tests (SI04) ==\n'
+if [ -z "${IWAD_PATH}" ]; then
+    sky_iwad_output="$("${SKY_IWAD_TEST_BIN}" 2>&1)"
+    sky_iwad_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${sky_iwad_status}" -eq 0 ]; then
+        printf 'PASS: optional M4-02 SI04 tests exit with 0 without a WAD path\n'
+    else
+        printf 'FAIL: optional M4-02 SI04 tests exit with %s\n' "${sky_iwad_status}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_iwad_output}" | grep -q -- 'NOT RUN'; then
+        printf 'PASS: optional M4-02 SI04 tests report NOT RUN without a path\n'
+    else
+        printf 'FAIL: optional M4-02 SI04 tests did not report NOT RUN\n%s\n' "${sky_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_iwad_output}" | grep -q -- 'Cases: 0, assertions: 0, failures: 0'; then
+        printf 'PASS: optional M4-02 SI04 no-argument mode is clean\n'
+    else
+        printf 'FAIL: optional M4-02 SI04 no-argument totals differ\n%s\n' "${sky_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+else
+    CHECKS=$((CHECKS + 1))
+    if [ -f "${IWAD_PATH}" ]; then
+        printf 'PASS: explicit owner IWAD path exists for M4-02\n'
+    else
+        printf 'FAIL: explicit owner IWAD path does not exist for M4-02\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    sky_iwad_output="$("${SKY_IWAD_TEST_BIN}" "${IWAD_PATH}" 2>&1)"
+    sky_iwad_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${sky_iwad_status}" -eq 0 ]; then
+        printf 'PASS: optional M4-02 SI04 E1M1/E1M2/E4M1 integration exits with 0\n'
+    else
+        printf 'FAIL: optional M4-02 SI04 integration exits with %s\n' "${sky_iwad_status}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_iwad_output}" | grep -Eq -- '^RESULT: PASS'; then
+        printf 'PASS: optional M4-02 SI04 reports PASS\n'
+    else
+        printf 'FAIL: optional M4-02 SI04 did not report PASS\n%s\n' "${sky_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_iwad_output}" | grep -q -- 'Cases: 1, assertions: 85, failures: 0'; then
+        printf 'PASS: M4-02 SI04 runs 1 case/85 assertions/0 failures\n'
+    else
+        printf 'FAIL: M4-02 SI04 case/assertion totals differ\n%s\n' "${sky_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_iwad_output}" | grep -q -- 'known Ultimate Doom 1.9ud 1'; then
+        printf 'PASS: M4-02 SI04 observed the known owner IWAD identity\n'
+    else
+        printf 'FAIL: M4-02 SI04 known IWAD identity observation missing\n%s\n' "${sky_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    for map_name in E1M1 E1M2; do
+        CHECKS=$((CHECKS + 1))
+        if printf '%s\n' "${sky_iwad_output}" | grep -q -- "${map_name} no-sky frame byte-identical to legacy"; then
+            printf 'PASS: optional M4-02 %s no-sky frame identical to legacy\n' "${map_name}"
+        else
+            printf 'FAIL: optional M4-02 %s no-sky identity measurement missing\n%s\n' "${map_name}" "${sky_iwad_output}" >&2
+            FAILURES=$((FAILURES + 1))
+        fi
+    done
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_iwad_output}" | grep -q -- 'E4M1 layer coverage sums to 64,000'; then
+        printf 'PASS: optional M4-02 E4M1 sky layer audit exact\n'
+    else
+        printf 'FAIL: optional M4-02 E4M1 sky layer audit missing\n%s\n' "${sky_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_iwad_output}" | grep -q -- 'E4M1 independent raw patch/COLORMAP sky texel samples match'; then
+        printf 'PASS: optional M4-02 E4M1 raw sky texel samples match\n'
+    else
+        printf 'FAIL: optional M4-02 E4M1 raw sky texel measurement missing\n%s\n' "${sky_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${sky_iwad_output}" | grep -q -- 'owner IWAD MD5 unchanged'; then
+        printf 'PASS: optional M4-02 owner IWAD read-only MD5 unchanged\n'
+    else
+        printf 'FAIL: optional M4-02 owner IWAD unchanged verification missing\n%s\n' "${sky_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
+
 printf '\n== Smoke tests ==\n'
 
 check_case '--version exits with 0 and prints DoomPB 0.3.0' 0 '^DoomPB 0\.3\.0$' --version
@@ -2429,6 +2688,14 @@ else
     FAILURES=$((FAILURES + 1))
 fi
 
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${help_output}" | grep -q -- '--show-sky'; then
+    printf 'PASS: --help documents the M4-02 --show-sky preview\n'
+else
+    printf 'FAIL: --help does not document --show-sky\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
 check_case 'startup without arguments exits with 0' 0 'not implemented'
 check_case 'unknown option exits with 2' 2 'unknown option' --definitely-not-an-option
 check_case 'too many arguments exits with 2' 2 '' --version extra
@@ -2444,6 +2711,12 @@ check_case 'missing WAD for --show-planes exits with 1' 1 'Cannot open WAD' --iw
 check_case '--show-planes with --show-walls exits with 2' 2 'may be used' --show-planes E1M1 --show-walls E1M1
 check_case 'duplicate --show-planes exits with 2' 2 'duplicate' --show-planes E1M1 --show-planes E1M2
 check_case 'extra --show-planes argument exits with 2' 2 'unknown option' --show-planes E1M1 extra
+check_case '--show-sky without --iwad exits with 2' 2 'requires' --show-sky
+check_case '--show-sky without a map name exits with 2' 2 'requires a map name' --iwad definitely-missing-doompb.wad --show-sky
+check_case 'missing WAD for --show-sky exits with 1' 1 'Cannot open WAD' --iwad definitely-missing-doompb.wad --show-sky E1M1
+check_case '--show-sky with --show-planes exits with 2' 2 'may be used' --show-sky E1M1 --show-planes E1M1
+check_case 'duplicate --show-sky exits with 2' 2 'duplicate' --show-sky E1M1 --show-sky E1M2
+check_case 'extra --show-sky argument exits with 2' 2 'unknown option' --show-sky E1M1 extra
 
 if [ -n "${IWAD_PATH}" ] && [ -f "${IWAD_PATH}" ]; then
     printf '\n== Optional IWAD CLI map-info regression ==\n'

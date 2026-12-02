@@ -3,7 +3,72 @@
 All notable changes to DoomPB are recorded here. The project is licensed under
 GPL-2.0-only; commercial Doom game data is never included.
 
-## [Unreleased] — M4-01 visplanes + real flats (partial M4)
+## [Unreleased] - M4-02 episode sky rendering (partial M4)
+
+M4-02 adds episode sky rendering inside the unchanged creation-order
+`R_DrawPlanes` pass. `E1My` selects `SKY1`-`SKY4`; only marked `F_SKY1` visplane
+bands are drawn through the composed sky texture with vanilla BAM column mapping,
+`skytexturemid` vertical sampling and `COLORMAP[0]`. The sky texture is resolved
+and composed lazily only when a nonempty marked band exists, so indoor frames
+remain byte-identical to the M4-01 preview and allocate no sky resource. The
+opt-in `--show-sky <ExMy>` preview combines walls, flats and sky at 3x.
+Application version remains `0.3.0`; prior APIs, outputs and CLI modes are
+unchanged.
+
+### Added
+
+- `src/Renderer/SkyMapping.pbi`: episode identity (`SKY1`-`SKY4`), unsigned BAM
+  wrapping, raw column `>> 22`, width masks, `skytexturemid`/`row128` policy and
+  bounded short-texture fallback.
+- `src/Renderer/SkyTextureCache.pbi`: one owning composed sky `TextureImage`
+  through `TextureCompose`, reset/build-once lifecycle and allocation counters.
+- `src/Renderer/SkyDraw.pbi`: marked-band scan, exact inclusive band drawing,
+  `COLORMAP[0]`, wall/regular/sky coverage rejection and band/pixel/texel tallies.
+- `PlaneDraw.pbi`/`PlaneRenderMain.pbi`: optional trailing sky context/masks;
+  legacy calls stay source-compatible; lazy compose, three-layer 64,000-pixel
+  audit, `PlaneRenderGetSkyStats`, transactional cleanup on every path.
+- `--show-sky` CLI parsing/help/bootstrap/dispatch, `DoomPB - Textured Walls +
+  Flats + Sky` title, and sky metadata printing. `--show-planes` output is
+  unchanged.
+- `scripts/gen_sky_golden.py` independent integer sky oracle and tracked synthetic
+  fixture `tests/fixtures/m4_sky_golden.pbi`.
+- `tests/unit/sky_render_tests.pb` SK01-SK48, `tests/integration/m4_sky_tests.pb`
+  SI01-SI03, `tests/integration/sky_support.pbi`, optional
+  `tests/integration/m4_sky_iwad_tests.pb` SI04; wired `-SkyTest`,
+  `-SkyIntegrationTest`, `-SkyIwadTest` and Bash equivalents.
+
+### Verified (Windows x64, PureBasic 6.41)
+
+- SK01-SK48: 48 cases, 349 assertions, 0 failures.
+- SI01-SI03: 3 cases, 140 assertions, 0 failures; PI02 synthetic sky frame hash
+  `2F02C0C62419BD8E` and all-sky hash `4181FD4AA48052D5` match the independent
+  oracle byte-for-byte; layers wall/regular/sky/uncovered
+  `38173/15825/5980/4022`; fixture SHA256
+  `6F3760A12A2EA97296C087DA0D9C7637555B8C0973CBF7A0C5038E21B9FC2FC8`.
+- SI04 owner: 1 case, 85 assertions, 0 failures; IWAD 12,408,292 bytes/MD5
+  `c4fe9fd920207691a9f493668e0a2083` read-only unchanged. E1M1/E1M2 no-sky frames
+  byte-identical to legacy `B6C3BD9880758292`/`D32BD22FF01A9BBB`. E4M1 selects
+  SKY4 catalog index 242, 256x128 mask 255, 71 bands/1,191 pixels, layers
+  `28649/34160/1191/0`, sky hash `DF874858F45C8DCA` **NOT LOCKED**; six raw
+  patch/COLORMAP texel samples match.
+- Full Windows regression: aggregate harness totals **846 cases/6,882 assertions**
+  without an IWAD and **856 cases/7,924 assertions** with the owner IWAD, all
+  failures 0; script totals **247/247** and **334/334** checks, both exit 0;
+  legacy regression suites unchanged.
+- Real GUI `--show-sky` E1M1/E1M2/E4M1: 960x600 client, WM_CLOSE exit 0;
+  E1M1/E1M2 captures pixel-identical to legacy; E4M1 differs only in the 1,191
+  sky pixels.
+
+### Known gaps / deviations
+
+- No sprites, masked midtexture back-to-front overlay, texture/flat animation,
+  gameplay, audio or Linux x64 runtime (Linux **NOT RUN**).
+- Owner sky frame hash is observed **NOT LOCKED**; no independent same-camera
+  original-C image comparison (**REFERENCE UNAVAILABLE**).
+- Textures shorter than 128 rows use a documented bounded modulo fallback; mask-0
+  texels follow the composed index0/mask0 policy and are counted.
+
+## [Unreleased] - M4-01 visplanes + real flats (partial M4)
 
 M4-01 adds the first M4 slice in the existing online M3 pipeline while application
 version `0.3.0` and prior M1/M2/M3 APIs/outputs stay intact. It collects online

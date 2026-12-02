@@ -64,6 +64,7 @@ XIncludeFile "../Graphics/Colormap.pbi"
 XIncludeFile "Planes.pbi"
 XIncludeFile "PlaneMapping.pbi"
 XIncludeFile "PlaneFlatCache.pbi"
+XIncludeFile "SkyDraw.pbi"
 
 #PLANE_DRAW_TallyMagic = $504C4431
 #PLANE_DRAW_ViewWidth = #PROJ_VIEWWIDTH
@@ -99,6 +100,16 @@ Structure PlaneDrawTally
   CeilingVisplanes.l
   FloorPixels.l
   CeilingPixels.l
+  ; M4-02 sky-mode extension. These stay zero in legacy --show-planes mode.
+  SkyMarkedBands.l
+  SkyMarkedPixels.l
+  SkyDrawnBands.l
+  SkyDrawnPixels.l
+  SkySampledTexels.l
+  SkyShortHeightFallbacks.l
+  SkyUncoveredTexels.l
+  SkyOverlapAttempts.l
+  SkyOutOfBoundsAttempts.l
 EndStructure
 
 Structure PlaneMapParams
@@ -149,6 +160,8 @@ Structure PlaneDrawContext
   *Coverage.Byte
   *Tally.PlaneDrawTally
   *Trace.PlaneSpanTrace
+  *SkyCoverage.Byte
+  *PlaneCoverage.Byte
   PlaneIndex.l
   PlaneHeight.l
   LightNum.l
@@ -516,7 +529,8 @@ Procedure.i PlaneDrawOneSpan(*Target.FrameBuffer, *Coverage.Byte,
                              *Image.FlatImage, *Colormap.ColormapSet,
                              *Params.PlaneMapParams, Row.l,
                              FirstX.l, LastX.l, *Tally.PlaneDrawTally,
-                             *Pixels.Long)
+                             *Pixels.Long, *SkyCoverage.Byte = 0,
+                             *PlaneCoverage.Byte = 0)
   Protected rowWidth.l
   Protected pixel.l
   Protected count.l
@@ -626,6 +640,23 @@ Procedure.i PlaneDrawOneSpan(*Target.FrameBuffer, *Coverage.Byte,
                         Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
       ProcedureReturn #False
     EndIf
+    If *SkyCoverage <> 0
+      coverageValue = PeekA(*SkyCoverage + destinationOffset.q)
+      If coverageValue <> 0
+        PlaneDrawSetError("Plane span draw: regular plane overlaps sky coverage at x=" +
+                          Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
+        ProcedureReturn #False
+      EndIf
+    EndIf
+    If *PlaneCoverage <> 0
+      coverageValue = PeekA(*PlaneCoverage + destinationOffset.q)
+      If coverageValue <> 0
+        PlaneDrawSetError("Plane span draw: overlapping regular-plane coverage at x=" +
+                          Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
+        ProcedureReturn #False
+      EndIf
+      PokeA(*PlaneCoverage + destinationOffset.q, 1)
+    EndIf
     PokeA(*Target\Pixels + destinationOffset.q, mappedValue)
     *Tally\ColormapTexels + 1
     localPixels + 1
@@ -698,7 +729,8 @@ Procedure.i PlaneDrawRowSpan(*Context.PlaneDrawContext, Row.l,
   EndIf
 
   If PlaneDrawOneSpan(*target, *coverage, *image, *colormap, @params, Row,
-                      FirstX, LastX, *tally, @pixels) = #False
+                      FirstX, LastX, *tally, @pixels,
+                      *Context\SkyCoverage, *Context\PlaneCoverage) = #False
     ProcedureReturn #False
   EndIf
   *tally\PlanePixels + pixels
@@ -850,7 +882,9 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
                             *Colormap.ColormapSet, *ZTable.PlaneZLightTable,
                             *Target.FrameBuffer, *Coverage.Byte,
                             *Tally.PlaneDrawTally,
-                            *Trace.PlaneSpanTrace = 0)
+                            *Trace.PlaneSpanTrace = 0,
+                            *Sky.SkyDrawContext = 0,
+                            *PlaneCoverage.Byte = 0)
   Protected workTally.PlaneDrawTally
   Protected context.PlaneDrawContext
   Protected *record.PlaneRecord
@@ -888,6 +922,9 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
   Protected planePixelsBefore.l = 0
   Protected planePixelsDelta.l = 0
   Protected planeIsFloor.i = #False
+  Protected skyTally.SkyDrawTally
+  Protected skyContext.SkyDrawContext
+  Protected skyEnabled.i = #False
 
   PlaneDrawSetError("")
   If *Frame = 0 Or PlaneFrameIsValid(*Frame) = #False
@@ -922,6 +959,34 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
   If *Trace <> 0 And PlaneSpanTraceIsValid(*Trace) = #False
     PlaneDrawSetError("PlaneDrawPlanes: supplied span trace is not initialized.")
     ProcedureReturn #False
+  EndIf
+  If *Sky <> 0
+    If SkyDrawContextIsValid(*Sky) = #False
+      PlaneDrawSetError("PlaneDrawPlanes: sky draw context is not initialized.")
+      ProcedureReturn #False
+    EndIf
+    If *Sky\Tally = 0 Or *Sky\Tally\Magic <> #SKY_DrawTallyMagic
+      PlaneDrawSetError("PlaneDrawPlanes: sky draw tally is not initialized.")
+      ProcedureReturn #False
+    EndIf
+    If *PlaneCoverage = 0
+      PlaneDrawSetError("PlaneDrawPlanes: sky mode requires a regular-plane coverage mask.")
+      ProcedureReturn #False
+    EndIf
+    If SkyDrawTallyReset(@skyTally) = #False
+      PlaneDrawSetError("PlaneDrawPlanes: private sky tally initialization failed.")
+      ProcedureReturn #False
+    EndIf
+    skyEnabled = #True
+    skyContext\Magic = #SKY_DrawContextMagic
+    skyContext\Config = *Sky\Config
+    skyContext\Cache = *Sky\Cache
+    skyContext\Colormap = *Sky\Colormap
+    skyContext\Target = *Sky\Target
+    skyContext\WallCoverage = *Sky\WallCoverage
+    skyContext\SkyCoverage = *Sky\SkyCoverage
+    skyContext\PlaneCoverage = *Sky\PlaneCoverage
+    skyContext\Tally = @skyTally
   EndIf
 
   ; Private whole-frame tally: increments happen here only, atomic caller publish.
@@ -987,6 +1052,16 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
     If sky <> 0
       localSky + 1
       workTally\SkyVisplanes + 1
+      If skyEnabled
+        ; M4-02: draw the marked bands through the episode sky texture in the
+        ; same creation-order R_DrawPlanes loop. No deferral counters are added.
+        If SkyDrawPlane(*Frame, planeIndex, @skyContext) = #False
+          failureText = "PlaneDrawPlanes: sky plane " + Str(planeIndex) +
+                        " drawing failed: " + SkyDrawLastError()
+          Goto PlaneDrawFailure
+        EndIf
+        Continue
+      EndIf
       skyBands = 0
       skyPixels = 0
       For columnX = minX To maxX
@@ -1060,6 +1135,12 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
     context\Coverage = *Coverage
     context\Tally = @workTally
     context\Trace = *Trace
+    context\SkyCoverage = 0
+    context\PlaneCoverage = 0
+    If skyEnabled
+      context\SkyCoverage = *Sky\SkyCoverage
+      context\PlaneCoverage = *PlaneCoverage
+    EndIf
     context\PlaneIndex = planeIndex
     context\PlaneHeight = planeHeight
     context\LightNum = lightNum
@@ -1119,6 +1200,17 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
   *Tally\CeilingVisplanes = workTally\CeilingVisplanes
   *Tally\FloorPixels = workTally\FloorPixels
   *Tally\CeilingPixels = workTally\CeilingPixels
+  If skyEnabled
+    *Tally\SkyMarkedBands = skyTally\MarkedBands
+    *Tally\SkyMarkedPixels = skyTally\MarkedPixels
+    *Tally\SkyDrawnBands = skyTally\DrawnBands
+    *Tally\SkyDrawnPixels = skyTally\DrawnPixels
+    *Tally\SkySampledTexels = skyTally\SampledTexels
+    *Tally\SkyShortHeightFallbacks = skyTally\ShortHeightFallbacks
+    *Tally\SkyUncoveredTexels = skyTally\UncoveredTexels
+    *Tally\SkyOverlapAttempts = skyTally\OverlapAttempts
+    *Tally\SkyOutOfBoundsAttempts = skyTally\OutOfBoundsAttempts
+  EndIf
   gPlaneDraw_LastError = ""
   ProcedureReturn #True
 
@@ -1144,7 +1236,14 @@ Procedure.i PlaneDrawGetStats(*Tally.PlaneDrawTally,
                               *RowCacheHits.Long, *RowCacheMisses.Long,
                               *ColormapTexels.Long,
                               *FloorVisplanes.Long, *CeilingVisplanes.Long,
-                              *FloorPixels.Long, *CeilingPixels.Long)
+                              *FloorPixels.Long, *CeilingPixels.Long,
+                              *SkyMarkedBands.Long = 0, *SkyMarkedPixels.Long = 0,
+                              *SkyDrawnBands.Long = 0, *SkyDrawnPixels.Long = 0,
+                              *SkySampledTexels.Long = 0,
+                              *SkyShortHeightFallbacks.Long = 0,
+                              *SkyUncoveredTexels.Long = 0,
+                              *SkyOverlapAttempts.Long = 0,
+                              *SkyOutOfBoundsAttempts.Long = 0)
   If *Tally = 0 Or *Tally\Magic <> #PLANE_DRAW_TallyMagic
     PlaneDrawSetError("Plane draw statistics: tally is not initialized.")
     ProcedureReturn #False
@@ -1202,6 +1301,33 @@ Procedure.i PlaneDrawGetStats(*Tally.PlaneDrawTally,
   EndIf
   If *CeilingPixels <> 0
     PokeL(*CeilingPixels, *Tally\CeilingPixels)
+  EndIf
+  If *SkyMarkedBands <> 0
+    PokeL(*SkyMarkedBands, *Tally\SkyMarkedBands)
+  EndIf
+  If *SkyMarkedPixels <> 0
+    PokeL(*SkyMarkedPixels, *Tally\SkyMarkedPixels)
+  EndIf
+  If *SkyDrawnBands <> 0
+    PokeL(*SkyDrawnBands, *Tally\SkyDrawnBands)
+  EndIf
+  If *SkyDrawnPixels <> 0
+    PokeL(*SkyDrawnPixels, *Tally\SkyDrawnPixels)
+  EndIf
+  If *SkySampledTexels <> 0
+    PokeL(*SkySampledTexels, *Tally\SkySampledTexels)
+  EndIf
+  If *SkyShortHeightFallbacks <> 0
+    PokeL(*SkyShortHeightFallbacks, *Tally\SkyShortHeightFallbacks)
+  EndIf
+  If *SkyUncoveredTexels <> 0
+    PokeL(*SkyUncoveredTexels, *Tally\SkyUncoveredTexels)
+  EndIf
+  If *SkyOverlapAttempts <> 0
+    PokeL(*SkyOverlapAttempts, *Tally\SkyOverlapAttempts)
+  EndIf
+  If *SkyOutOfBoundsAttempts <> 0
+    PokeL(*SkyOutOfBoundsAttempts, *Tally\SkyOutOfBoundsAttempts)
   EndIf
   gPlaneDraw_LastError = ""
   ProcedureReturn #True

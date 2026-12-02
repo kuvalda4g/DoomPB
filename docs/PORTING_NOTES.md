@@ -2257,8 +2257,9 @@ screen X, independent middle/top/bottom clip/stepping, deferred
     clamp 127, `zlight[lightnum][bin]`; `R_DrawSpan` spot
     `((yfrac>>10)&4032)+((xfrac>>16)&63)` and COLORMAP lookup;
     `R_ExecuteSetViewSize` distscale `FixedDiv(FRACUNIT, abs(finecosine[raw>>19]))`.
-  - `r_sky.c`: `SKYFLATNAME "F_SKY1"` and renderer sky skip; `r_data.c`
-    `R_FlatNumForName` namespace resolution underlying the existing M2 flats API.
+  - `r_sky.h`: `SKYFLATNAME "F_SKY1"`; `r_plane.c R_DrawPlanes` sky skip;
+    `r_data.c R_FlatNumForName` namespace resolution underlying the existing M2
+    flats API.
   - No C file/function/constant name was invented. `FRACBITS=16`,
     `FRACUNIT=65536`, `MAXVISPLANES=1024`, `LIGHTLEVELS=16`, `LIGHTZSHIFT=20`,
     `MAXLIGHTZ=128`, `SKYFLATNAME` are pinned from source/headers.
@@ -2364,6 +2365,122 @@ screen X, independent middle/top/bottom clip/stepping, deferred
   - Documentation lookup: Context7 **NOT NEEDED** for this slice (no new external
     library/CLI API); official PureBasic 6.41 compiler/direct probes and pinned C
     were used. No Context7 query is claimed, and no WAD/private data was sent.
+
+## M4-02 - episode sky rendering (partial M4)
+
+- Pinned source: `../doom-original/linuxdoom-1.10` at commit
+  `a77dfb96cb91780ca334d0d4cfd86957558007e0`. Primary symbols consulted:
+  - `r_sky.c`/`r_sky.h`: `R_InitSkyMap` sets `skytexturemid = 100*FRACUNIT`;
+    `r_sky.h` defines `SKYFLATNAME "F_SKY1"` and `ANGLETOSKYSHIFT 22`. The
+    pinned 1.10 source has no `R_DrawSkyBox` and no `SKYSTRETCH_HEIGHT`.
+  - `r_plane.c`: `R_DrawPlanes` sky branch (`pl->picnum == skyflatnum`,
+    `dc_iscale = pspriteiscale >> detailshift`, `dc_colormap = colormaps`,
+    `dc_texturemid = skytexturemid`, `angle = (viewangle +
+    xtoviewangle[x]) >> ANGLETOSKYSHIFT`, `dc_source = R_GetColumn(skytexture,
+    angle)`); `R_DrawColumn` itself is in `r_draw.c`.
+  - `g_game.c`/`r_data.c`: episode `skytexture` selection from `E1M1`-`E4M9`;
+    `R_CheckTextureNumForName` skips the `"-"` marker and returns the first
+    matching texture in TEXTURE1-then-TEXTURE2 order.
+  - `w_wad.c`: 8-byte case-insensitive lump names; `W_CheckNumForName` scans
+    backward from `numlumps`, so later lumps win (last-match). This applies to
+    `SKY1`-`SKY4`, `TEXTURE1`/`TEXTURE2`, `PNAMES`, `COLORMAP` and patch lumps.
+- Port mapping:
+  - `src/Renderer/SkyMapping.pbi`: canonical episode/map parsing, `SKY1`-`SKY4`
+    identity, unsigned 32-bit BAM addition, raw column `>> 22`, `sourceX =
+    rawColumn & widthMask`, `skytexturemid + (y-100)*FRACUNIT`, `row128 =
+    (frac >> 16) & 127`, width masks 255/511/63/0, and a bounded modulo fallback
+    only for textures shorter than 128 rows. Invalid map/episode names never
+    fall back to `SKY1`.
+  - `src/Renderer/SkyTextureCache.pbi`: one owning composed `TextureImage` built
+    through the existing `TextureCompose` path; reset/build-once ownership, no
+    catalog or WAD pointer retained after load, allocation/composition counters.
+  - `src/Renderer/SkyDraw.pbi`: marked-band scan and `SkyDrawPlane`; only
+    non-sentinel columns inside each sky visplane's `MinX..MaxX` are drawn, with
+    exact inclusive `top..bottom`, `COLORMAP[0]` regardless of sector light, and
+    explicit wall/regular/sky coverage checks. Invalid bands fail; overlap/OOB
+    attempts are counted and rejected.
+  - `PlaneDraw.pbi`/`PlaneRenderMain.pbi`: the sky is drawn inside the unchanged
+    creation-order `R_DrawPlanes` loop. Optional trailing `*Sky`/mask parameters
+    keep all legacy callers/default output source-compatible. The episode texture
+    is resolved/composed lazily only when `SkyFrameScanBands` finds a nonempty
+    marked band, so indoor frames allocate no sky resource and stay byte-
+    identical. The result exposes sky counters through `PlaneRenderGetSkyStats`
+    and resets all owned masks/cache on success and failure.
+- Deliberate differences / limits:
+  - There is no sprite, masked midtexture, animation or gameplay layer; only the
+    marked `F_SKY1` backdrop is rendered.
+  - The pinned 1.10 source has no `R_DrawSkyBox` and no `SKYSTRETCH` option.
+    This port implements the classic static 320x200 `R_DrawPlanes` sky formula
+    with `R_InitSkyMap`'s `skytexturemid = 100*FRACUNIT`.
+  - Sky pixels are selected by marked visplane bands, never by scanning for
+    black palette pixels.
+  - Textures shorter than 128 rows use a documented bounded modulo fallback and
+    increment a per-sample counter instead of reading out of bounds. Normal
+    Doom skies are at least 128 rows; this is a synthetic/malformed defense.
+  - Mask-0 sky texels follow the existing composed-image policy (index 0 is
+    sampled, never an automatic black/transparent cutout) and are counted as
+    uncovered texels.
+- Independent synthetic oracle:
+  - `scripts/gen_sky_golden.py` reuses the published M4-01 scene/visibility/plane
+    oracle and pinned trig, then applies its own exact `r_sky` formulas and a
+    wholly original 512x128 sky texture `(x*7 + y*3 + 11) & 255` with synthetic
+    `COLORMAP[0](p) = (p + 17) & 255`. It emits PI02 sky bands/pixels/masks,
+    full-frame hash, all-sky frame/hash, 24 rotation samples and 12 band samples.
+  - Tracked fixture `tests/fixtures/m4_sky_golden.pbi`: PI02 115 marked bands /
+    5,980 sky pixels, layers wall/regular/sky/uncovered 38,173/15,825/5,980/4,022,
+    frame hash `2F02C0C62419BD8E`, full-sky hash `4181FD4AA48052D5`; SHA256
+    `6F3760A12A2EA97296C087DA0D9C7637555B8C0973CBF7A0C5038E21B9FC2FC8`,
+    regeneration twice byte-identical.
+- Actual Windows verification (PureBasic 6.41 Windows x64):
+  - SK01-SK48: **48 cases / 349 assertions / 0 failures**, exit 0. Covers episode
+    identity/rejection, BAM/raw-column boundaries, 256/512/96/1 width masks,
+    every row's `row128`, height 128/256/short fallback, catalog index 0,
+    duplicate first-match, missing visible texture, sparse/mask0 texels, map 0,
+    coverage collision, split records, cache reset/idempotence, malformed patch
+    rollback, A->B->A lifecycle, counters/budgets, all-sky oracle and legacy
+    default preservation.
+  - SI01-SI03: **3 cases / 140 assertions / 0 failures**, exit 0. SI01 indoor
+    frame byte-identical with zero composition; SI02 every 64,000 byte, layer
+    count, band/pixel/texel, rotation sample and palette-0 case against the
+    independent fixture; SI03 A/B/A lifecycle, repeat determinism, malformed
+    visible sky rollback preserving all target bytes, invalid band and explicit
+    coverage diagnostics.
+  - Optional SI04 owner: **1 case / 85 assertions / 0 failures**, exit 0; no path:
+    0 cases / NOT RUN, exit 0. Owner IWAD 12,408,292 bytes/MD5
+    `c4fe9fd920207691a9f493668e0a2083` unchanged before/after. E1M1/E1M2 have no
+    visible marked bands: frames byte-identical to legacy `B6C3BD9880758292` /
+    `D32BD22FF01A9BBB`, no composition. E4M1 selects SKY4 catalog index 242,
+    256x128 mask 255, 71 marked/drawn bands, 1,191 marked/drawn pixels, layers
+    wall/regular/sky/uncovered 28,649/34,160/1,191/0, 37 allocations; legacy
+    `0AFA2E970F9C08C8`, sky `DF874858F45C8DCA` printed **NOT LOCKED**. Six
+    independent raw `TEXTURE1`/`TEXTURE2`/`PNAMES`/patch-post/`COLORMAP[0]` texel
+    samples match the rendered frame.
+  - All prior M1/M2/M3/M4-01 tests and CLI modes were rerun with and without the
+    owner IWAD; version remains `0.3.0`. Aggregate harness totals are **846 cases
+    / 6,882 assertions / 0 failures** without an IWAD and **856 / 7,924 / 0** with
+    the owner IWAD. Full Windows script totals: no-IWAD **247/247 checks**,
+    owner-IWAD **334/334 checks**, both exit 0; CLI smoke includes seven
+    `--show-sky` cases plus help coverage, and `--show-planes` output stayed
+    unchanged.
+  - Real GUI `--show-sky` E1M1/E1M2/E4M1 windows opened at a verified 960x600
+    client area, captured with `PrintWindow` client-only into ignored build PNGs,
+    closed via WM_CLOSE and exited 0. E1M1/E1M2 sky captures were pixel-identical
+    to their legacy captures; E4M1 differed by exactly 10,719 scaled RGBA samples
+    (1,191 frame pixels x 3x3) inside the marked sky band.
+- Memory/performance and gaps:
+  - Sky mode allocates one composed image pair (pixels + opacity mask), two
+    64,000-byte coverage masks and no per-pixel/per-column heap block. Sky
+    counters are plain result fields; WAD reads and composition happen before
+    the draw loop.
+  - No sky animation, sprites, masked midtexture, gameplay, audio or Linux x64
+    runtime. Linux is **NOT RUN**; genuine Git Bash `bash -n scripts/build.sh
+    scripts/test.sh` syntax checks passed on Windows, but that is not Linux
+    compilation or runtime validation.
+  - Documentation lookup: Context7 **USED** (`/websites/purebasic`; query on
+    `PeekQ`/`PokeQ`/`FillMemory`/`Hex` and 6.41 availability). No 6.41-specific
+    Context7 index was available, so official PureBasic 6.41 documentation,
+    the installed compiler and disposable compile probes were used as fallback.
+    No WAD/private data was sent.
 
 ## Compatibility conventions adopted so far
 

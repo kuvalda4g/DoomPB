@@ -343,42 +343,49 @@ Owner IWAD unchanged 12,408,292 bytes/MD5
 
 **Основные модули:** `Planes.pbi`, `Sprites.pbi`, расширение `Draw.pbi` и `RenderMain.pbi`.
 
-**Текущий статус:** M4-01 PARTIAL development slice accepted in the working tree;
-full M4 remains open. Version stays `0.3.0`; do not start M4-02 in the M4-01 task.
+**Текущий статус:** M4-01 and M4-02 PARTIAL development slices accepted in the
+working tree; full M4 remains open. Version stays `0.3.0`; do not start M4-03.
 
-Actual Windows verification: PL01-PL60 60 cases/211 assertions/0 failures;
-PI01-PI03 3/76/0; owner PI04 1/150/0; full scripts no-IWAD **211/211** and
-owner-IWAD **291/291** checks, both exit 0; real GUI E1M1/E1M2/E4M1 previews at
-960x600, clean exit 0 and visually inspected.
+Actual Windows verification: M4-01 PL01-PL60 60 cases/211 assertions/0 failures;
+PI01-PI03 3/76/0; owner PI04 1/150/0; M4-02 SK01-SK48 48/349/0; SI01-SI03 3/140/0;
+owner SI04 1/85/0; aggregate harness totals no-IWAD **846 cases/6,882
+assertions** and owner **856/7,924**, all failures 0; full scripts no-IWAD
+**247/247** and owner-IWAD **334/334**
+checks, both exit 0; real GUI E1M1/E1M2/E4M1 `--show-planes`/`--show-sky` previews
+at 960x600, clean exit 0 and visually inspected (E1M1/E1M2 sky frames pixel-
+identical to legacy; E4M1 differs only inside 1191 marked sky pixels).
 
 - [ ] Visplanes, полы, потолки, flats и небо: M4-01 PARTIAL — online
   `R_FindPlane`/`R_CheckPlane`, pre-clip marks, real 64x64 `FlatLoad` floors/
-  ceilings after walls, `F_SKY1` detected/normalized/deferred with counts. Real
-  sky pixel texture and full outdoor rendering are not implemented.
+  ceilings after walls, `F_SKY1` detected/normalized/deferred with counts.
+  M4-02 PARTIAL adds `SKY1`-`SKY4` episode selection and marked-band sky drawing
+  with `ANGLETOSKYSHIFT`/`skytexturemid`/width-mask/`COLORMAP[0]`; sprites and
+  full outdoor C same-camera equivalence remain open.
 - [ ] `COLORMAP` и оригинальные правила освещения/расстояния: PARTIAL — plane
-  `zlight[16][128]`/`COLORMAP` remap implemented and independently checked;
-  dynamic extralight/light animation remain deferred (M4-02+).
+  `zlight[16][128]`/`COLORMAP` remap and sky `COLORMAP[0]` implemented and
+  independently checked; dynamic extralight/light animation remain deferred.
 - [ ] masked midtextures, sprite clipping и порядок перекрытия objects: not
-  implemented (M4-02+); masked midtexture back-to-front is explicitly out of scope.
+  implemented (M4-03+); masked midtexture back-to-front is explicitly out of scope.
 - [ ] анимация текстур и flats: not implemented.
 - [ ] Оружие как overlay (PSprite rendering): not implemented (M5+).
 - [ ] Сверить кадры типовых rooms/doors/lifts/outdoor/sprites: PARTIAL synthetic
-  PI01/PI02 full-frame oracle byte/hash comparisons and owner PI04 counters/
-  coverage; new owner combined hashes `B6C3BD9880758292`, `D32BD22FF01A9BBB`,
-  `0AFA2E970F9C08C8` are NOT LOCKED pending independent same-camera source
-  comparison. Sky pixels/sprites/outdoor-match remain not verified.
+  PI01/PI02 and M4-02 independent sky frame/rotation/sample oracles byte/hash
+  comparisons and owner PI04/SI04 counters/coverage; owner hashes
+  `B6C3BD9880758292`, `D32BD22FF01A9BBB`, `0AFA2E970F9C08C8` and sky
+  `DF874858F45C8DCA` are NOT LOCKED pending independent same-camera source
+  comparison. Sprites and full outdoor-match remain not verified.
 - [ ] Режим записи контрольного кадра и диагностических counters: PARTIAL —
-  `--show-planes <ExMy>` opt-in preview plus bounded plane span trace, counters,
-  coverage and hashes; no full M4-02 diagnostic capture mode yet.
+  `--show-planes <ExMy>` and `--show-sky <ExMy>` opt-in previews plus bounded
+  plane span trace, sky band/layer counters, coverage and hashes.
 - [ ] Корректное масштабирование window/fullscreen: PARTIAL — 3x nearest-
-  neighbour window wired for `--show-planes`; human plane/sky visual review RUN
-  via real 960x600 preview captures of E1M1/E1M2/E4M1 (exit 0); fullscreen not
-  implemented.
+  neighbour window wired for `--show-planes` and `--show-sky`; human plane/sky
+  visual review RUN via real 960x600 preview captures of E1M1/E1M2/E4M1 (exit 0);
+  fullscreen not implemented.
 
 **Критерий готовности:** статический кадр E1M1 выглядит как Doom (стены, полы,
 потолки, свет, спрайты); нет систематических артефактов прозрачности/сортировки.
-M4-01 does not meet this full criterion: no sky pixel texture, sprites, masked
-midtexture overlay, animation or independent C same-camera comparison yet.
+M4-02 does not meet this full criterion: sprites, masked midtexture overlay,
+animation and independent C same-camera comparison are still open.
 
 ### M5 — Игровой цикл, ввод, движение (`v0.5.0`)
 

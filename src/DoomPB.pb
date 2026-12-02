@@ -63,6 +63,7 @@ Procedure PrintHelp()
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-walls <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-textured-walls <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-planes <ExMy>")
+  PrintN("  " + #DoomPB_Name + " --iwad <path> --show-sky <ExMy>")
   PrintN("")
   PrintN("Options:")
   PrintN("  -h, --help       Show this help and exit")
@@ -86,14 +87,20 @@ Procedure PrintHelp()
   PrintN("                     Render the M4-01 wall + floor/ceiling flat frame in the")
   PrintN("                     same M3 online traversal order; F_SKY1 pixels are")
   PrintN("                     deferred/background and counted (requires --iwad)")
+  PrintN("      --show-sky <ExMy>")
+  PrintN("                     Render the M4-02 combined walls + flats + episode sky")
+  PrintN("                     frame; only marked F_SKY1 bands receive SKY1-SKY4")
+  PrintN("                     (requires --iwad)")
   PrintN("")
   PrintN("Without options " + #DoomPB_Name + " prints its bootstrap status and exits.")
   PrintN("WAD metadata, named lookup, TITLEPIC presentation, M3-05 wall-only")
-  PrintN("debug colors, M3-06 textured/COLORMAP-lit wall columns and the M4-01")
-  PrintN("wall + floor/ceiling flat preview are available.")
+  PrintN("debug colors, M3-06 textured/COLORMAP-lit wall columns, the M4-01")
+  PrintN("wall + floor/ceiling flat preview and the M4-02 episode sky preview")
+  PrintN("are available.")
   PrintN("The M4-01 preview draws regular flats after walls; F_SKY1 stays")
-  PrintN("deferred/background and counted. Sprites and masked two-sided")
-  PrintN("midtextures are not rendered yet; sky pixels are M4-02 scope.")
+  PrintN("deferred/background and counted. M4-02 draws the episode sky only in")
+  PrintN("marked F_SKY1 bands. Sprites and masked two-sided midtextures are not")
+  PrintN("rendered yet.")
   PrintN("Payload bytes are exposed only through the WAD API, not through this CLI.")
   PrintN("Gameplay is not implemented yet.")
   PrintN("No game data is read unless --iwad is supplied.")
@@ -107,8 +114,8 @@ Procedure PrintBootstrapStatus()
   PrintN("wall + floor/ceiling flat mode are available.")
   PrintN("Gameplay is not implemented yet.")
   PrintN("Use '--iwad <path> --dump-info', '--lump-info <name>', '--show-title',")
-  PrintN("'--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>'")
-  PrintN("or '--show-planes <ExMy>'.")
+  PrintN("'--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>',")
+  PrintN("'--show-planes <ExMy>' or '--show-sky <ExMy>'.")
   PrintN("A legally obtained DOOM.WAD is required for game data, never for this build itself.")
 EndProcedure
 
@@ -919,7 +926,7 @@ EndProcedure
 ; detected/normalized and deferred to background with explicit counters; it is
 ; never loaded or drawn as an ordinary flat. Prints metadata/counters/FNV only,
 ; never WAD bytes, texture/flat pixels, coordinates or screenshots.
-Procedure.i ShowPlanes(Path.s, MapName.s)
+Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i)
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -944,6 +951,33 @@ Procedure.i ShowPlanes(Path.s, MapName.s)
   Protected colormap.ColormapSet
   Protected target.FrameBuffer
   Protected renderResult.PlaneRenderResult
+  Protected skyConfig.SkyConfig
+  Protected skyResultEnabled.l = 0
+  Protected skyEpisode.l = 0
+  Protected skyTextureIndex.l = -1
+  Protected skyTextureWidth.l = 0
+  Protected skyTextureHeight.l = 0
+  Protected skyWidthMask.l = 0
+  Protected skyComposed.l = 0
+  Protected skyTextureAlloc.l = 0
+  Protected skyMaskAlloc.l = 0
+  Protected skyNonEmpty.l = 0
+  Protected skyEmptyPlanes.l = 0
+  Protected skyMarkedBands.l = 0
+  Protected skyMarkedPixels.l = 0
+  Protected skyDrawnBands.l = 0
+  Protected skyDrawnPixels.l = 0
+  Protected skySampledTexels.l = 0
+  Protected skyShortFallbacks.l = 0
+  Protected skyUncoveredTexels.l = 0
+  Protected skyOverlapAttempts.l = 0
+  Protected skyOutOfBounds.l = 0
+  Protected skyWallUnique.l = 0
+  Protected skyRegularUnique.l = 0
+  Protected skySkyUnique.l = 0
+  Protected skyUncoveredPixels.l = 0
+  Protected skyMaskBytes.q = 0
+  Protected frameOk.i = #False
   Protected thingIndex.l = 0
   Protected subsectorIndex.l = 0
   Protected sectorIndex.l = 0
@@ -1170,9 +1204,21 @@ Procedure.i ShowPlanes(Path.s, MapName.s)
       errorText = "Cannot derive the player-one start view: " + WallRenderLastError()
     EndIf
   EndIf
+  If errorText = "" And SkyEnabled
+    If SkyConfigFromMapName(canonical, @skyConfig) = #False
+      errorText = "Cannot resolve the episode sky identity: " + SkyMappingLastError()
+    EndIf
+  EndIf
   If errorText = ""
-    If PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
-                        @colormap, @target, @renderResult, #True) = #False
+    If SkyEnabled
+      frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
+                                 @colormap, @target, @renderResult, #True, 0,
+                                 @skyConfig)
+    Else
+      frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
+                                 @colormap, @target, @renderResult, #True)
+    EndIf
+    If frameOk = #False
       errorText = "Cannot render the combined wall+plane frame: " + PlaneRenderLastError()
     ElseIf PlaneRenderGetStats(@renderResult, @spanCount, @segmentCount, 0,
                                 @texturePlanCount, 0,
@@ -1220,6 +1266,36 @@ Procedure.i ShowPlanes(Path.s, MapName.s)
     EndIf
   EndIf
 
+  If errorText = "" And SkyEnabled
+    If PlaneRenderGetSkyStats(@renderResult, @skyResultEnabled, @skyEpisode,
+                              @skyTextureIndex, @skyTextureWidth, @skyTextureHeight,
+                              @skyWidthMask, @skyComposed, @skyTextureAlloc,
+                              @skyMaskAlloc, @skyNonEmpty, @skyEmptyPlanes,
+                              @skyMarkedBands, @skyMarkedPixels, @skyDrawnBands,
+                              @skyDrawnPixels, @skySampledTexels,
+                              @skyShortFallbacks, @skyUncoveredTexels,
+                              @skyOverlapAttempts, @skyOutOfBounds,
+                              @skyWallUnique, @skyRegularUnique, @skySkyUnique,
+                              @skyUncoveredPixels, @skyMaskBytes) = #False
+      errorText = "Cannot read the sky frame statistics: " + PlaneRenderLastError()
+    ElseIf skyMarkedBands > 0
+      If skyComposed <> 1
+        errorText = "Sky mode found marked bands but did not compose the episode texture once."
+      ElseIf skyDrawnBands <> skyMarkedBands Or skyDrawnPixels <> skyMarkedPixels
+        errorText = "Sky mode marked/drawn band accounting disagrees."
+      ElseIf skyOverlapAttempts <> 0 Or skyOutOfBounds <> 0
+        errorText = "Sky mode reported overlap or out-of-bounds attempts."
+      ElseIf skyWallUnique + skyRegularUnique + skySkyUnique + skyUncoveredPixels <> 64000
+        errorText = "Sky mode layer coverage does not sum to the canonical frame."
+      EndIf
+    ElseIf skyComposed <> 0 Or skyDrawnPixels <> 0
+      errorText = "Sky mode with no visible bands composed/drew sky resources."
+    EndIf
+    If errorText = "" And (skyDeferredBands <> 0 Or skyDeferredPixels <> 0)
+      errorText = "Sky mode left F_SKY1 deferred instead of drawing it."
+    EndIf
+  EndIf
+
   If errorText = ""
     WADClose()
     wadOpened = #False
@@ -1242,9 +1318,38 @@ Procedure.i ShowPlanes(Path.s, MapName.s)
     PrintN("Plane roles: floor " + Str(floorVisplanes) + ", ceiling " + Str(ceilingVisplanes) +
            "; floor pixels " + Str(floorPixels) + ", ceiling pixels " + Str(ceilingPixels) +
            ", regular flat pixels total " + Str(planePixels))
-    PrintN("Sky (F_SKY1) deferred: visplanes " + Str(skyVisplanes) + ", bands " +
-           Str(skyDeferredBands) + ", pixels " + Str(skyDeferredPixels) +
-           " (background, no flat load/draw).")
+    If SkyEnabled
+      PrintN("Sky mode: episode " + Str(skyEpisode) + " (" +
+             SkyTextureNameForEpisode(skyEpisode) + ")")
+      If skyMarkedBands > 0
+        PrintN("Sky texture: catalog index " + Str(skyTextureIndex) + ", " +
+               Str(skyTextureWidth) + "x" + Str(skyTextureHeight) + ", width mask " +
+               Str(skyWidthMask) + ", composed " + Str(skyComposed) +
+               " (allocations " + Str(skyTextureAlloc) + ").")
+        PrintN("Sky bands: marked " + Str(skyMarkedBands) + "/drawn " +
+               Str(skyDrawnBands) + ", pixels marked " + Str(skyMarkedPixels) +
+               "/drawn " + Str(skyDrawnPixels) + "; texels sampled " +
+               Str(skySampledTexels) + ", short-row fallbacks " +
+               Str(skyShortFallbacks) + ", uncovered texels " +
+               Str(skyUncoveredTexels) + ", COLORMAP map 0.")
+        PrintN("Sky layer coverage: wall " + Str(skyWallUnique) + ", regular " +
+               Str(skyRegularUnique) + ", sky " + Str(skySkyUnique) +
+               ", uncovered " + Str(skyUncoveredPixels) + " (total 64000); masks " +
+               Str(skyMaskBytes) + " bytes.")
+        PrintN("Sky visplanes: nonempty " + Str(skyNonEmpty) + ", empty " +
+               Str(skyEmptyPlanes) + "; overlap/OOB attempts " +
+               Str(skyOverlapAttempts) + "/" + Str(skyOutOfBounds) + ".")
+      Else
+        PrintN("Sky mode: no visible marked F_SKY1 bands; the frame is identical to " +
+               "--show-planes and no sky texture was composed.")
+      EndIf
+      PrintN("Sky (F_SKY1) deferred: bands " + Str(skyDeferredBands) + ", pixels " +
+             Str(skyDeferredPixels) + " (zero in a successful sky frame).")
+    Else
+      PrintN("Sky (F_SKY1) deferred: visplanes " + Str(skyVisplanes) + ", bands " +
+             Str(skyDeferredBands) + ", pixels " + Str(skyDeferredPixels) +
+             " (background, no flat load/draw).")
+    EndIf
     PrintN("FindPlane: calls " + Str(findCalls) + ", reused " + Str(findReuse) +
            ", created " + Str(findCreate) + "; CheckPlane: calls " + Str(checkCalls) +
            ", merges " + Str(checkMerges) + ", splits " + Str(checkSplits))
@@ -1290,7 +1395,11 @@ Procedure.i ShowPlanes(Path.s, MapName.s)
            Str(#VIDEO_DefaultScale) + "x nearest-neighbour presentation.")
     PrintN("Frame hash (FNV-1a64, 64000 palette bytes): " + WallFrameHashHex64(hash))
     PrintN("Close the window to exit.")
-    windowTitle = "DoomPB - Textured Walls + Flats - " + canonical
+    If SkyEnabled
+      windowTitle = "DoomPB - Textured Walls + Flats + Sky - " + canonical
+    Else
+      windowTitle = "DoomPB - Textured Walls + Flats - " + canonical
+    EndIf
     If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
       errorText = "Cannot show the combined wall+plane frame: " + VideoLastError()
     Else
@@ -1319,6 +1428,16 @@ Procedure.i ShowPlanes(Path.s, MapName.s)
   ProcedureReturn exitCode
 EndProcedure
 
+; Legacy --show-planes wrapper: identical signature/behaviour and no sky resource
+; acquisition. --show-sky reuses the same resource-loading pipeline explicitly.
+Procedure.i ShowPlanes(Path.s, MapName.s)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #False)
+EndProcedure
+
+Procedure.i ShowSky(Path.s, MapName.s)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True)
+EndProcedure
+
 Define argumentCount.i
 Define argument.s
 Define exitCode.i = #DoomPB_ExitOk
@@ -1335,6 +1454,8 @@ Define showTexturedWalls.i = #False
 Define texturedMapName.s = ""
 Define showPlanes.i = #False
 Define planesMapName.s = ""
+Define showSky.i = #False
+Define skyMapName.s = ""
 Define sawIwad.i = #False
 Define index.i
 Define parseError.s = ""
@@ -1376,6 +1497,9 @@ ElseIf argumentCount = 1
       exitCode = #DoomPB_ExitUsage
     Case "--show-planes"
       PrintUsageError("'--show-planes' requires '--iwad <path> <ExMy>'.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--show-sky"
+      PrintUsageError("'--show-sky' requires '--iwad <path> <ExMy>'.")
       exitCode = #DoomPB_ExitUsage
     Default
       PrintUsageError("unknown option '" + argument + "'.")
@@ -1482,6 +1606,20 @@ Else
             showPlanes = #True
           EndIf
         EndIf
+      Case "--show-sky"
+        If showSky
+          parseError = "duplicate '--show-sky' option."
+        ElseIf index + 1 >= argumentCount
+          parseError = "'--show-sky' requires a map name."
+        Else
+          index + 1
+          skyMapName = ProgramParameter(index)
+          If skyMapName = ""
+            parseError = "'--show-sky' requires a non-empty map name."
+          Else
+            showSky = #True
+          EndIf
+        EndIf
       Default
         parseError = "unknown option '" + argument + "'."
     EndSelect
@@ -1491,8 +1629,8 @@ Else
   If parseError <> ""
     PrintUsageError(parseError)
     exitCode = #DoomPB_ExitUsage
-  ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes > 1
-    PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls' and '--show-planes' may be used.")
+  ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes + showSky > 1
+    PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls', '--show-planes' and '--show-sky' may be used.")
     exitCode = #DoomPB_ExitUsage
   ElseIf dumpInfo And sawIwad
     exitCode = DumpWadInfo(wadPath)
@@ -1508,6 +1646,8 @@ Else
     exitCode = ShowTexturedWalls(wadPath, texturedMapName)
   ElseIf showPlanes And sawIwad
     exitCode = ShowPlanes(wadPath, planesMapName)
+  ElseIf showSky And sawIwad
+    exitCode = ShowSky(wadPath, skyMapName)
   ElseIf dumpInfo
     PrintUsageError("'--dump-info' requires '--iwad <path>'.")
     exitCode = #DoomPB_ExitUsage
@@ -1529,8 +1669,11 @@ Else
   ElseIf showPlanes
     PrintUsageError("'--show-planes' requires '--iwad <path> <ExMy>'.")
     exitCode = #DoomPB_ExitUsage
+  ElseIf showSky
+    PrintUsageError("'--show-sky' requires '--iwad <path> <ExMy>'.")
+    exitCode = #DoomPB_ExitUsage
   ElseIf sawIwad
-    PrintUsageError("'--iwad' requires '--dump-info', '--lump-info <name>', '--show-title', '--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>' or '--show-planes <ExMy>'.")
+    PrintUsageError("'--iwad' requires '--dump-info', '--lump-info <name>', '--show-title', '--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>', '--show-planes <ExMy>' or '--show-sky <ExMy>'.")
     exitCode = #DoomPB_ExitUsage
   Else
     PrintUsageError("no action specified.")
