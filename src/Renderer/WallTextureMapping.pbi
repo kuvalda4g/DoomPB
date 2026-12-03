@@ -573,6 +573,56 @@ Procedure.i WallTextureMidOneSidedChecked(WorldTopRaw.l, FrontFloorFixed.l,
   ProcedureReturn #True
 EndProcedure
 
+; Two-sided masked middle from r_segs.c R_RenderMaskedSegRange:
+;   DONTPEGBOTTOM: mid = max(frontfloor, backfloor) + textureheight - viewz;
+;   otherwise:     mid = min(frontceiling, backceiling) - viewz;
+;   always + p_setup.c `SHORT(rowoffset)<<FRACBITS` fixed_t rowoffset.
+; ML_DONTPEGTOP is deliberately irrelevant to masked middle pegging.
+Procedure.i WallTextureMidMaskedChecked(FrontFloorFixed.l, BackFloorFixed.l,
+                                        FrontCeilingFixed.l, BackCeilingFixed.l,
+                                        ViewZFixed.l, TextureHeightFixed.l,
+                                        RowOffsetMap.l, LineFlags.l,
+                                        *TextureMid.Long)
+  Protected midValue.l = 0
+  Protected fixedRowOffset.l = 0
+
+  WallTextureMappingSetError("")
+  If *TextureMid = 0
+    WallTextureMappingSetError("WallTextureMidMaskedChecked: output pointer is null.")
+    ProcedureReturn #False
+  EndIf
+  If TextureHeightFixed <= 0
+    WallTextureMappingSetError("Masked middle texture height must be a positive fixed value.")
+    ProcedureReturn #False
+  EndIf
+  If FixedFromIntChecked(Int(RowOffsetMap), @fixedRowOffset) = #False
+    WallTextureMappingSetError("Masked middle sidedef rowoffset map unit is not representable as fixed_t: " + FixedLastError())
+    ProcedureReturn #False
+  EndIf
+
+  If (LineFlags & #MAP_ML_DONTPEGBOTTOM) <> 0
+    If FrontFloorFixed > BackFloorFixed
+      midValue = FrontFloorFixed
+    Else
+      midValue = BackFloorFixed
+    EndIf
+    midValue = WallFixedAddLow(midValue, TextureHeightFixed)
+    midValue = WallFixedSubLow(midValue, ViewZFixed)
+  Else
+    If FrontCeilingFixed < BackCeilingFixed
+      midValue = FrontCeilingFixed
+    Else
+      midValue = BackCeilingFixed
+    EndIf
+    midValue = WallFixedSubLow(midValue, ViewZFixed)
+  EndIf
+  midValue = WallFixedAddLow(midValue, fixedRowOffset)
+
+  *TextureMid\l = midValue
+  gWallTextureMapping_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
 ; Two-sided upper:
 ;   DONTPEGTOP: mid=worldtop;
 ;   otherwise: vtop=backsector ceilingheight+textureheight; mid=vtop-viewz;

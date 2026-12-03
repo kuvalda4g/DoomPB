@@ -343,17 +343,22 @@ Owner IWAD unchanged 12,408,292 bytes/MD5
 
 **Основные модули:** `Planes.pbi`, `Sprites.pbi`, расширение `Draw.pbi` и `RenderMain.pbi`.
 
-**Текущий статус:** M4-01 and M4-02 PARTIAL development slices accepted in the
-working tree; full M4 remains open. Version stays `0.3.0`; do not start M4-03.
+**Текущий статус:** M4-01, M4-02 and M4-03 PARTIAL development slices accepted in the
+working tree; full M4 remains open. Version stays `0.3.0`; do not start M4-04.
 
 Actual Windows verification: M4-01 PL01-PL60 60 cases/211 assertions/0 failures;
 PI01-PI03 3/76/0; owner PI04 1/150/0; M4-02 SK01-SK48 48/349/0; SI01-SI03 3/140/0;
-owner SI04 1/85/0; aggregate harness totals no-IWAD **846 cases/6,882
-assertions** and owner **856/7,924**, all failures 0; full scripts no-IWAD
-**247/247** and owner-IWAD **334/334**
-checks, both exit 0; real GUI E1M1/E1M2/E4M1 `--show-planes`/`--show-sky` previews
+owner SI04 1/85/0; M4-03 DM01-DM64 64/199/0; DI01-DI03 3/104/0; owner DI04
+1/119/0; executable aggregate **913 cases/7,185 assertions/0 failures** without
+IWAD and **924/8,346/0** with owner IWAD (M2 owner `36/240` replaces synthetic
+`35/221` once); full script **271/271** no-IWAD and **369/369** owner-IWAD, both
+exit 0; real GUI E1M1/E1M2/E4M1 `--show-planes`/`--show-sky` previews
 at 960x600, clean exit 0 and visually inspected (E1M1/E1M2 sky frames pixel-
-identical to legacy; E4M1 differs only inside 1191 marked sky pixels).
+identical to legacy; E4M1 differs only inside 1191 marked sky pixels; E1M6
+masked preview draws 2668 masked pixels over the wall/flat base). Open M4-03a
+backlog: four confirmed pre-existing plane/visibility defects (E3M2, E4M3 x2,
+E4M8) and the 40 E1M6 default-view out-of-post clamps are recorded in
+`docs/tasks/M4_03A_OPEN_TASKS.md`; not fixed and not started.
 
 - [ ] Visplanes, полы, потолки, flats и небо: M4-01 PARTIAL — online
   `R_FindPlane`/`R_CheckPlane`, pre-clip marks, real 64x64 `FlatLoad` floors/
@@ -364,8 +369,10 @@ identical to legacy; E4M1 differs only inside 1191 marked sky pixels).
 - [ ] `COLORMAP` и оригинальные правила освещения/расстояния: PARTIAL — plane
   `zlight[16][128]`/`COLORMAP` remap and sky `COLORMAP[0]` implemented and
   independently checked; dynamic extralight/light animation remain deferred.
-- [ ] masked midtextures, sprite clipping и порядок перекрытия objects: not
-  implemented (M4-03+); masked midtexture back-to-front is explicitly out of scope.
+- [ ] masked midtextures (M4-03 PARTIAL implemented), sprite clipping: the
+  masked path has owned drawsegs, raw texturecolumn capture, deferred
+  back-to-front PATCH post overlay and `--show-masked`; sprites remain out of
+  scope.
 - [ ] анимация текстур и flats: not implemented.
 - [ ] Оружие как overlay (PSprite rendering): not implemented (M5+).
 - [ ] Сверить кадры типовых rooms/doors/lifts/outdoor/sprites: PARTIAL synthetic
@@ -384,8 +391,8 @@ identical to legacy; E4M1 differs only inside 1191 marked sky pixels).
 
 **Критерий готовности:** статический кадр E1M1 выглядит как Doom (стены, полы,
 потолки, свет, спрайты); нет систематических артефактов прозрачности/сортировки.
-M4-02 does not meet this full criterion: sprites, masked midtexture overlay,
-animation and independent C same-camera comparison are still open.
+M4-03 does not meet this full criterion: sprites, animation and independent
+C same-camera comparison are still open.
 
 ### M5 — Игровой цикл, ввод, движение (`v0.5.0`)
 

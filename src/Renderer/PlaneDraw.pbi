@@ -1140,6 +1140,10 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
     If skyEnabled
       context\SkyCoverage = *Sky\SkyCoverage
       context\PlaneCoverage = *PlaneCoverage
+    ElseIf *PlaneCoverage <> 0
+      ; Masked-overlay mode may request the regular-plane base mask without a
+      ; sky pass. Legacy callers pass 0 and keep the exact old behaviour.
+      context\PlaneCoverage = *PlaneCoverage
     EndIf
     context\PlaneIndex = planeIndex
     context\PlaneHeight = planeHeight

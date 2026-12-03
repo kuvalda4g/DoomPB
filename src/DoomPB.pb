@@ -64,6 +64,7 @@ Procedure PrintHelp()
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-textured-walls <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-planes <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-sky <ExMy>")
+  PrintN("  " + #DoomPB_Name + " --iwad <path> --show-masked <ExMy>")
   PrintN("")
   PrintN("Options:")
   PrintN("  -h, --help       Show this help and exit")
@@ -91,6 +92,10 @@ Procedure PrintHelp()
   PrintN("                     Render the M4-02 combined walls + flats + episode sky")
   PrintN("                     frame; only marked F_SKY1 bands receive SKY1-SKY4")
   PrintN("                     (requires --iwad)")
+  PrintN("      --show-masked <ExMy>")
+  PrintN("                     Render the M4-03 combined walls + flats + sky frame with")
+  PrintN("                     deferred back-to-front masked middle textures (requires")
+  PrintN("                     --iwad)")
   PrintN("")
   PrintN("Without options " + #DoomPB_Name + " prints its bootstrap status and exits.")
   PrintN("WAD metadata, named lookup, TITLEPIC presentation, M3-05 wall-only")
@@ -99,8 +104,8 @@ Procedure PrintHelp()
   PrintN("are available.")
   PrintN("The M4-01 preview draws regular flats after walls; F_SKY1 stays")
   PrintN("deferred/background and counted. M4-02 draws the episode sky only in")
-  PrintN("marked F_SKY1 bands. Sprites and masked two-sided midtextures are not")
-  PrintN("rendered yet.")
+  PrintN("marked F_SKY1 bands. M4-03 adds the deferred back-to-front masked")
+  PrintN("middle-texture overlay. Sprites are not rendered yet.")
   PrintN("Payload bytes are exposed only through the WAD API, not through this CLI.")
   PrintN("Gameplay is not implemented yet.")
   PrintN("No game data is read unless --iwad is supplied.")
@@ -115,7 +120,7 @@ Procedure PrintBootstrapStatus()
   PrintN("Gameplay is not implemented yet.")
   PrintN("Use '--iwad <path> --dump-info', '--lump-info <name>', '--show-title',")
   PrintN("'--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>',")
-  PrintN("'--show-planes <ExMy>' or '--show-sky <ExMy>'.")
+  PrintN("'--show-planes <ExMy>', '--show-sky <ExMy>' or '--show-masked <ExMy>'.")
   PrintN("A legally obtained DOOM.WAD is required for game data, never for this build itself.")
 EndProcedure
 
@@ -926,7 +931,7 @@ EndProcedure
 ; detected/normalized and deferred to background with explicit counters; it is
 ; never loaded or drawn as an ordinary flat. Prints metadata/counters/FNV only,
 ; never WAD bytes, texture/flat pixels, coordinates or screenshots.
-Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i)
+Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i)
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -952,6 +957,8 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i)
   Protected target.FrameBuffer
   Protected renderResult.PlaneRenderResult
   Protected skyConfig.SkyConfig
+  Protected maskedConfig.MaskedRenderConfig
+  Protected maskedResultEnabled.l = 0
   Protected skyResultEnabled.l = 0
   Protected skyEpisode.l = 0
   Protected skyTextureIndex.l = -1
@@ -977,6 +984,59 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i)
   Protected skySkyUnique.l = 0
   Protected skyUncoveredPixels.l = 0
   Protected skyMaskBytes.q = 0
+  Protected drawSegCount.l = 0
+  Protected drawSegMaskedRecords.l = 0
+  Protected drawSegMaskedCells.l = 0
+  Protected drawSegCaptured.l = 0
+  Protected drawSegConsumed.l = 0
+  Protected drawSegPending.l = 0
+  Protected drawSegSilNone.l = 0
+  Protected drawSegSilTop.l = 0
+  Protected drawSegSilBottom.l = 0
+  Protected drawSegSilBoth.l = 0
+  Protected drawSegTopSnapshots.l = 0
+  Protected drawSegBottomSnapshots.l = 0
+  Protected drawSegConstantTop.l = 0
+  Protected drawSegConstantBottom.l = 0
+  Protected drawSegRecordBytes.q = 0
+  Protected drawSegClipBytes.q = 0
+  Protected drawSegPendingBytes.q = 0
+  Protected drawSegTotalBytes.q = 0
+  Protected drawSegAlloc.l = 0
+  Protected maskedCacheCount.l = 0
+  Protected maskedCacheDirectTextures.l = 0
+  Protected maskedCacheFallbackTextures.l = 0
+  Protected maskedCacheDirectColumns.l = 0
+  Protected maskedCacheFallbackColumns.l = 0
+  Protected maskedCacheDirectPosts.l = 0
+  Protected maskedCacheFallbackRuns.l = 0
+  Protected maskedCacheDataBytes.q = 0
+  Protected maskedCachePeakBytes.q = 0
+  Protected maskedCacheAlloc.l = 0
+  Protected maskedProcessedRecords.l = 0
+  Protected maskedProcessedColumns.l = 0
+  Protected maskedSkippedConsumed.l = 0
+  Protected maskedEmptyColumns.l = 0
+  Protected maskedPosts.l = 0
+  Protected maskedPostRows.l = 0
+  Protected maskedWrites.l = 0
+  Protected maskedUniquePixels.l = 0
+  Protected maskedRepeatedWrites.l = 0
+  Protected maskedOutOfPostSamples.l = 0
+  Protected maskedClippedPosts.l = 0
+  Protected maskedClampedRows.l = 0
+  Protected maskedOffscreenRows.l = 0
+  Protected maskedBaseWall.l = 0
+  Protected maskedBaseRegular.l = 0
+  Protected maskedBaseSky.l = 0
+  Protected maskedBaseUncovered.l = 0
+  Protected maskedChangedBytes.l = 0
+  Protected maskedOutsideDiff.l = 0
+  Protected maskedOverlayBytes.q = 0
+  Protected maskedBaseCopyBytes.q = 0
+  Protected maskedBaseHash.q = 0
+  Protected maskedFinalHash.q = 0
+  Protected maskedOverlayAlloc.l = 0
   Protected frameOk.i = #False
   Protected thingIndex.l = 0
   Protected subsectorIndex.l = 0
@@ -1209,8 +1269,17 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i)
       errorText = "Cannot resolve the episode sky identity: " + SkyMappingLastError()
     EndIf
   EndIf
+  If errorText = "" And MaskedEnabled
+    If MaskedRenderConfigInit(@maskedConfig, #True) = #False
+      errorText = "Cannot initialize the masked renderer: " + MaskedDrawLastError()
+    EndIf
+  EndIf
   If errorText = ""
-    If SkyEnabled
+    If MaskedEnabled <> 0
+      frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
+                                 @colormap, @target, @renderResult, #True, 0,
+                                 @skyConfig, @maskedConfig)
+    ElseIf SkyEnabled
       frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
                                  @colormap, @target, @renderResult, #True, 0,
                                  @skyConfig)
@@ -1296,6 +1365,55 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i)
     EndIf
   EndIf
 
+  If errorText = "" And MaskedEnabled
+    If PlaneRenderGetMaskedStats(@renderResult, @maskedResultEnabled,
+                                 @drawSegCount, @drawSegMaskedRecords,
+                                 @drawSegMaskedCells, @drawSegCaptured,
+                                 @drawSegConsumed, @drawSegPending,
+                                 @drawSegSilNone, @drawSegSilTop,
+                                 @drawSegSilBottom, @drawSegSilBoth,
+                                 @drawSegTopSnapshots, @drawSegBottomSnapshots,
+                                 @drawSegConstantTop, @drawSegConstantBottom,
+                                 @drawSegRecordBytes, @drawSegClipBytes,
+                                 @drawSegPendingBytes, @drawSegTotalBytes,
+                                 @drawSegAlloc, @maskedCacheCount,
+                                 @maskedCacheDirectTextures,
+                                 @maskedCacheFallbackTextures,
+                                 @maskedCacheDirectColumns,
+                                 @maskedCacheFallbackColumns,
+                                 @maskedCacheDirectPosts,
+                                 @maskedCacheFallbackRuns,
+                                 @maskedCacheDataBytes, @maskedCachePeakBytes,
+                                 @maskedCacheAlloc, @maskedProcessedRecords,
+                                 @maskedProcessedColumns, @maskedSkippedConsumed,
+                                 @maskedEmptyColumns, @maskedPosts,
+                                 @maskedPostRows, @maskedWrites,
+                                 @maskedUniquePixels, @maskedRepeatedWrites,
+                                 @maskedOutOfPostSamples, @maskedClippedPosts,
+                                 @maskedClampedRows, @maskedOffscreenRows,
+                                 @maskedBaseWall, @maskedBaseRegular,
+                                 @maskedBaseSky, @maskedBaseUncovered,
+                                 @maskedChangedBytes, @maskedOutsideDiff,
+                                 @maskedOverlayBytes, @maskedBaseCopyBytes,
+                                 @maskedBaseHash, @maskedFinalHash,
+                                 @maskedOverlayAlloc) = #False
+      errorText = "Cannot read masked overlay statistics: " + PlaneRenderLastError()
+    ElseIf maskedResultEnabled = 0
+      errorText = "Masked mode did not publish its overlay result."
+    ElseIf drawSegCaptured <> drawSegMaskedCells Or
+           drawSegConsumed <> drawSegMaskedCells Or drawSegPending <> 0
+      errorText = "Masked mode capture/consumption accounting disagrees."
+    ElseIf maskedWrites <> maskedUniquePixels + maskedRepeatedWrites
+      errorText = "Masked mode writes do not equal unique plus repeated overlay pixels."
+    ElseIf maskedBaseWall + maskedBaseRegular + maskedBaseSky + maskedBaseUncovered <> maskedUniquePixels
+      errorText = "Masked mode base intersections do not sum to the unique overlay pixels."
+    ElseIf maskedOutsideDiff <> 0
+      errorText = "Masked mode changed bytes outside its overlay coverage."
+    ElseIf maskedChangedBytes > maskedUniquePixels
+      errorText = "Masked mode changed more bytes than its unique overlay pixels."
+    EndIf
+  EndIf
+
   If errorText = ""
     WADClose()
     wadOpened = #False
@@ -1350,6 +1468,49 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i)
              Str(skyDeferredBands) + ", pixels " + Str(skyDeferredPixels) +
              " (background, no flat load/draw).")
     EndIf
+    If MaskedEnabled
+      PrintN("Masked drawsegs: records " + Str(drawSegCount) + ", masked " +
+             Str(drawSegMaskedRecords) + "/columns " + Str(drawSegMaskedCells) +
+             "; captured " + Str(drawSegCaptured) + ", consumed " +
+             Str(drawSegConsumed) + ", pending " + Str(drawSegPending) + ".")
+      PrintN("Drawseg silhouettes: none " + Str(drawSegSilNone) + ", top " +
+             Str(drawSegSilTop) + ", bottom " + Str(drawSegSilBottom) +
+             ", both " + Str(drawSegSilBoth) + "; top snapshots " +
+             Str(drawSegTopSnapshots) + ", bottom snapshots " +
+             Str(drawSegBottomSnapshots) + ", constant top/bottom " +
+             Str(drawSegConstantTop) + "/" + Str(drawSegConstantBottom) + ".")
+      PrintN("Drawseg storage: records " + Str(drawSegRecordBytes) + " bytes, openings " +
+             Str(drawSegClipBytes) + ", pending " + Str(drawSegPendingBytes) +
+             ", total " + Str(drawSegTotalBytes) + " bytes, allocations " +
+             Str(drawSegAlloc) + ".")
+      PrintN("Masked cache: unique " + Str(maskedCacheCount) + " (direct textures " +
+             Str(maskedCacheDirectTextures) + ", fallback " +
+             Str(maskedCacheFallbackTextures) + "); direct columns " +
+             Str(maskedCacheDirectColumns) + ", fallback columns " +
+             Str(maskedCacheFallbackColumns) + "; direct posts " +
+             Str(maskedCacheDirectPosts) + ", fallback runs " +
+             Str(maskedCacheFallbackRuns) + ".")
+      PrintN("Masked cache memory: payload " + Str(maskedCacheDataBytes) +
+             " bytes, peak " + Str(maskedCachePeakBytes) + ", allocations " +
+             Str(maskedCacheAlloc) + ".")
+      PrintN("Masked overlay: records " + Str(maskedProcessedRecords) +
+             ", columns " + Str(maskedProcessedColumns) + ", skipped consumed " +
+             Str(maskedSkippedConsumed) + ", empty " + Str(maskedEmptyColumns) +
+             "; posts " + Str(maskedPosts) + ", post rows " + Str(maskedPostRows) + ".")
+      PrintN("Masked post pixels: writes " + Str(maskedWrites) + ", unique " +
+             Str(maskedUniquePixels) + ", repeated " + Str(maskedRepeatedWrites) +
+             ", out-of-post samples " + Str(maskedOutOfPostSamples) +
+             ", clipped posts " + Str(maskedClippedPosts) + ", clamped rows " +
+             Str(maskedClampedRows) + ", offscreen rows " + Str(maskedOffscreenRows) + ".")
+      PrintN("Masked base intersections: wall " + Str(maskedBaseWall) + ", regular " +
+             Str(maskedBaseRegular) + ", sky " + Str(maskedBaseSky) + ", uncovered " +
+             Str(maskedBaseUncovered) + "; changed bytes " + Str(maskedChangedBytes) +
+             ", outside-overlay differences " + Str(maskedOutsideDiff) + ".")
+      PrintN("Masked overlay storage: mask " + Str(maskedOverlayBytes) + " bytes, base copy " +
+             Str(maskedBaseCopyBytes) + ", allocations " + Str(maskedOverlayAlloc) + ".")
+      PrintN("Masked base/final hashes: " + WallFrameHashHex64(maskedBaseHash) + " / " +
+             WallFrameHashHex64(maskedFinalHash) + ".")
+    EndIf
     PrintN("FindPlane: calls " + Str(findCalls) + ", reused " + Str(findReuse) +
            ", created " + Str(findCreate) + "; CheckPlane: calls " + Str(checkCalls) +
            ", merges " + Str(checkMerges) + ", splits " + Str(checkSplits))
@@ -1395,7 +1556,9 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i)
            Str(#VIDEO_DefaultScale) + "x nearest-neighbour presentation.")
     PrintN("Frame hash (FNV-1a64, 64000 palette bytes): " + WallFrameHashHex64(hash))
     PrintN("Close the window to exit.")
-    If SkyEnabled
+    If MaskedEnabled
+      windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked - " + canonical
+    ElseIf SkyEnabled
       windowTitle = "DoomPB - Textured Walls + Flats + Sky - " + canonical
     Else
       windowTitle = "DoomPB - Textured Walls + Flats - " + canonical
@@ -1431,11 +1594,15 @@ EndProcedure
 ; Legacy --show-planes wrapper: identical signature/behaviour and no sky resource
 ; acquisition. --show-sky reuses the same resource-loading pipeline explicitly.
 Procedure.i ShowPlanes(Path.s, MapName.s)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #False)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #False, #False)
 EndProcedure
 
 Procedure.i ShowSky(Path.s, MapName.s)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #True)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #False)
+EndProcedure
+
+Procedure.i ShowMasked(Path.s, MapName.s)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True)
 EndProcedure
 
 Define argumentCount.i
@@ -1456,6 +1623,8 @@ Define showPlanes.i = #False
 Define planesMapName.s = ""
 Define showSky.i = #False
 Define skyMapName.s = ""
+Define showMasked.i = #False
+Define maskedMapName.s = ""
 Define sawIwad.i = #False
 Define index.i
 Define parseError.s = ""
@@ -1500,6 +1669,9 @@ ElseIf argumentCount = 1
       exitCode = #DoomPB_ExitUsage
     Case "--show-sky"
       PrintUsageError("'--show-sky' requires '--iwad <path> <ExMy>'.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--show-masked"
+      PrintUsageError("'--show-masked' requires '--iwad <path> <ExMy>'.")
       exitCode = #DoomPB_ExitUsage
     Default
       PrintUsageError("unknown option '" + argument + "'.")
@@ -1620,6 +1792,20 @@ Else
             showSky = #True
           EndIf
         EndIf
+      Case "--show-masked"
+        If showMasked
+          parseError = "duplicate '--show-masked' option."
+        ElseIf index + 1 >= argumentCount
+          parseError = "'--show-masked' requires a map name."
+        Else
+          index + 1
+          maskedMapName = ProgramParameter(index)
+          If maskedMapName = ""
+            parseError = "'--show-masked' requires a non-empty map name."
+          Else
+            showMasked = #True
+          EndIf
+        EndIf
       Default
         parseError = "unknown option '" + argument + "'."
     EndSelect
@@ -1629,8 +1815,8 @@ Else
   If parseError <> ""
     PrintUsageError(parseError)
     exitCode = #DoomPB_ExitUsage
-  ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes + showSky > 1
-    PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls', '--show-planes' and '--show-sky' may be used.")
+  ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes + showSky + showMasked > 1
+    PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls', '--show-planes', '--show-sky' and '--show-masked' may be used.")
     exitCode = #DoomPB_ExitUsage
   ElseIf dumpInfo And sawIwad
     exitCode = DumpWadInfo(wadPath)
@@ -1648,6 +1834,8 @@ Else
     exitCode = ShowPlanes(wadPath, planesMapName)
   ElseIf showSky And sawIwad
     exitCode = ShowSky(wadPath, skyMapName)
+  ElseIf showMasked And sawIwad
+    exitCode = ShowMasked(wadPath, maskedMapName)
   ElseIf dumpInfo
     PrintUsageError("'--dump-info' requires '--iwad <path>'.")
     exitCode = #DoomPB_ExitUsage
@@ -1672,8 +1860,11 @@ Else
   ElseIf showSky
     PrintUsageError("'--show-sky' requires '--iwad <path> <ExMy>'.")
     exitCode = #DoomPB_ExitUsage
+  ElseIf showMasked
+    PrintUsageError("'--show-masked' requires '--iwad <path> <ExMy>'.")
+    exitCode = #DoomPB_ExitUsage
   ElseIf sawIwad
-    PrintUsageError("'--iwad' requires '--dump-info', '--lump-info <name>', '--show-title', '--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>', '--show-planes <ExMy>' or '--show-sky <ExMy>'.")
+    PrintUsageError("'--iwad' requires '--dump-info', '--lump-info <name>', '--show-title', '--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>', '--show-planes <ExMy>', '--show-sky <ExMy>' or '--show-masked <ExMy>'.")
     exitCode = #DoomPB_ExitUsage
   Else
     PrintUsageError("no action specified.")

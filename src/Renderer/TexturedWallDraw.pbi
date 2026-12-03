@@ -60,6 +60,7 @@ XIncludeFile "../Graphics/FrameBuffer.pbi"
 XIncludeFile "WallDraw.pbi"
 XIncludeFile "WallTextureCache.pbi"
 XIncludeFile "WallLighting.pbi"
+XIncludeFile "DrawSegs.pbi"
 
 #WALLTEXDRAW_TallyMagic = $57544631
 #WALLTEXDRAW_ViewWidth = #PROJ_VIEWWIDTH
@@ -282,7 +283,9 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
                                  *Colormap.ColormapSet,
                                  *Clip.WallVerticalClip,
                                  *Tally.WallTextureDrawTally,
-                                  *Coverage.Byte = 0)
+                                  *Coverage.Byte = 0,
+                                  *DrawSegs.DrawSegFrame = 0,
+                                  DrawSegIndex.l = -1)
   Protected firstX.l
   Protected lastX.l
   Protected column.l
@@ -301,6 +304,7 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
   Protected fixedColumn.l = 0
   Protected rawColumn.l = 0
   Protected columnComputed.i = #False
+  Protected maskedRecord.i = 0
   Protected scaleIndex.l = 0
   Protected iScale.l = 0
   Protected wrapped.l = 0
@@ -589,6 +593,27 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
         EndIf
       ElseIf *Plan\MarkFloor <> 0
         PokeL(*Clip\Floor + column * SizeOf(Long), yh + 1)
+      EndIf
+
+      ; r_segs.c saves the raw texturecolumn for deferred back-to-front masked
+      ; drawing after the two-sided tier branches. Only a masked record needs it;
+      ; a non-masked span may legally have no texturecolumn at all.
+      If *DrawSegs <> 0
+        maskedRecord = DrawSegFrameRecordIsMasked(*DrawSegs, DrawSegIndex)
+        If maskedRecord < 0
+          TexturedWallDrawSetError("Textured wall span masked flag failed: " + DrawSegsLastError())
+          ProcedureReturn #False
+        EndIf
+        If maskedRecord <> 0
+          If columnComputed = #False
+            TexturedWallDrawSetError("Textured wall span: masked drawseg column has no raw texturecolumn.")
+            ProcedureReturn #False
+          EndIf
+          If DrawSegCaptureMaskedColumn(*DrawSegs, DrawSegIndex, column, rawColumn) = #False
+            TexturedWallDrawSetError("Textured wall span masked column capture failed: " + DrawSegsLastError())
+            ProcedureReturn #False
+          EndIf
+        EndIf
       EndIf
     EndIf
 

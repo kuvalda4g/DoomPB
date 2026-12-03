@@ -111,11 +111,11 @@ function Test-Condition {
 }
 
 function Invoke-BuildStep {
-    param([switch]$Check, [switch]$Test, [switch]$LumpTest, [switch]$GraphicsTest, [switch]$DisplayTest, [switch]$ResourceTest, [switch]$TextureDefTest, [switch]$CompositeTest, [switch]$FlatSpriteTest, [switch]$MapTypesTest, [switch]$MapLoaderTest, [switch]$IntegrationTest, [switch]$FixedTest, [switch]$FixedIwadTest, [switch]$GeometryTest, [switch]$GeometryIntegrationTest, [switch]$GeometryIwadTest, [switch]$BspTest, [switch]$BspIntegrationTest, [switch]$BspIwadTest, [switch]$WallClippingTest, [switch]$WallClippingIntegrationTest, [switch]$WallClippingIwadTest, [switch]$WallProjectionTest, [switch]$WallRenderIntegrationTest, [switch]$WallRenderIwadTest, [switch]$WallTextureTest, [switch]$WallTextureIntegrationTest, [switch]$WallTextureIwadTest, [switch]$PlaneTest, [switch]$PlaneIntegrationTest, [switch]$PlaneIwadTest, [switch]$SkyTest, [switch]$SkyIntegrationTest, [switch]$SkyIwadTest, [switch]$M3ReleaseTest, [switch]$M3ReleaseIwadTest, [switch]$M3ReleaseBenchmark)
+    param([switch]$Check, [switch]$Test, [switch]$LumpTest, [switch]$GraphicsTest, [switch]$DisplayTest, [switch]$ResourceTest, [switch]$TextureDefTest, [switch]$CompositeTest, [switch]$FlatSpriteTest, [switch]$MapTypesTest, [switch]$MapLoaderTest, [switch]$IntegrationTest, [switch]$FixedTest, [switch]$FixedIwadTest, [switch]$GeometryTest, [switch]$GeometryIntegrationTest, [switch]$GeometryIwadTest, [switch]$BspTest, [switch]$BspIntegrationTest, [switch]$BspIwadTest, [switch]$WallClippingTest, [switch]$WallClippingIntegrationTest, [switch]$WallClippingIwadTest, [switch]$WallProjectionTest, [switch]$WallRenderIntegrationTest, [switch]$WallRenderIwadTest, [switch]$WallTextureTest, [switch]$WallTextureIntegrationTest, [switch]$WallTextureIwadTest, [switch]$PlaneTest, [switch]$PlaneIntegrationTest, [switch]$PlaneIwadTest, [switch]$SkyTest, [switch]$SkyIntegrationTest, [switch]$SkyIwadTest, [switch]$MaskedTest, [switch]$MaskedIntegrationTest, [switch]$MaskedIwadTest, [switch]$M3ReleaseTest, [switch]$M3ReleaseIwadTest, [switch]$M3ReleaseBenchmark)
     if ([string]::IsNullOrWhiteSpace($CompilerPath)) {
-        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest
+        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest
     } else {
-        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -CompilerPath $CompilerPath
+        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest -CompilerPath $CompilerPath
     }
     return $LASTEXITCODE
 }
@@ -1016,6 +1016,95 @@ if ([string]::IsNullOrWhiteSpace($IwadPath)) {
 }
 
 Write-Host ''
+Write-Host '== M4-03 masked midtexture/drawseg unit test build =='
+$status = Invoke-BuildStep -Check -MaskedTest
+Test-Condition ($status -eq 0) "M4-03 masked unit test syntax check exits with 0 (got $status)"
+$status = Invoke-BuildStep -MaskedTest
+Test-Condition ($status -eq 0) "M4-03 masked unit test build exits with 0 (got $status)"
+$maskedUnitTestExe = Join-Path $repoRoot 'build\DoomPB-M4MaskedUnitTests.exe'
+Test-Condition (Test-Path -LiteralPath $maskedUnitTestExe -PathType Leaf) "M4-03 masked unit test output exists: $maskedUnitTestExe"
+if ($status -ne 0 -or -not (Test-Path -LiteralPath $maskedUnitTestExe -PathType Leaf)) {
+    Write-Host 'Aborting: M4-03 masked unit test build failed.' -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ''
+Write-Host '== M4-03 masked midtexture/drawseg unit tests (DM01-DM64) =='
+$maskedUnitOutput = & $maskedUnitTestExe 2>&1 | Out-String
+$status = $LASTEXITCODE
+Test-Condition ($status -eq 0) "synthetic M4-03 masked unit tests exit with 0 (got $status)"
+Test-Condition ($maskedUnitOutput -match '(?m)^RESULT: PASS') "M4-03 DM01-DM64 reports PASS"
+Test-Condition ($maskedUnitOutput -match 'Cases: 64, assertions: 199, failures: 0') "M4-03 unit suite runs 64 cases/199 assertions/0 failures"
+Test-Condition ($maskedUnitOutput -match 'CASE DM01:') "M4-03 unit suite actually executed DM01"
+Test-Condition ($maskedUnitOutput -match 'CASE DM64:') "M4-03 unit suite actually executed DM64"
+
+Write-Host ''
+Write-Host '== M4-03 synthetic masked overlay integration build =='
+$status = Invoke-BuildStep -Check -MaskedIntegrationTest
+Test-Condition ($status -eq 0) "M4-03 synthetic masked integration syntax check exits with 0 (got $status)"
+$status = Invoke-BuildStep -MaskedIntegrationTest
+Test-Condition ($status -eq 0) "M4-03 synthetic masked integration build exits with 0 (got $status)"
+$maskedIntegrationTestExe = Join-Path $repoRoot 'build\DoomPB-M4MaskedTests.exe'
+Test-Condition (Test-Path -LiteralPath $maskedIntegrationTestExe -PathType Leaf) "M4-03 synthetic masked integration output exists: $maskedIntegrationTestExe"
+if ($status -ne 0 -or -not (Test-Path -LiteralPath $maskedIntegrationTestExe -PathType Leaf)) {
+    Write-Host 'Aborting: M4-03 synthetic masked integration build failed.' -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ''
+Write-Host '== M4-03 synthetic masked overlay integration tests (DI01-DI03) =='
+$maskedIntegrationOutput = & $maskedIntegrationTestExe 2>&1 | Out-String
+$status = $LASTEXITCODE
+Test-Condition ($status -eq 0) "synthetic M4-03 masked integration tests exit with 0 (got $status)"
+Test-Condition ($maskedIntegrationOutput -match '(?m)^RESULT: PASS') "M4-03 DI01-DI03 reports PASS"
+Test-Condition ($maskedIntegrationOutput -match 'Cases: 3, assertions: 104, failures: 0') "M4-03 synthetic integration runs 3 cases/104 assertions/0 failures"
+Test-Condition ($maskedIntegrationOutput -match 'CASE DI01:') "M4-03 synthetic integration actually executed DI01"
+Test-Condition ($maskedIntegrationOutput -match 'CASE DI02:') "M4-03 synthetic integration actually executed DI02"
+Test-Condition ($maskedIntegrationOutput -match 'CASE DI03:') "M4-03 synthetic integration actually executed DI03"
+
+Write-Host ''
+Write-Host '== M4-03 optional IWAD masked overlay integration build =='
+$status = Invoke-BuildStep -Check -MaskedIwadTest
+Test-Condition ($status -eq 0) "M4-03 optional IWAD masked integration syntax check exits with 0 (got $status)"
+$status = Invoke-BuildStep -MaskedIwadTest
+Test-Condition ($status -eq 0) "M4-03 optional IWAD masked integration build exits with 0 (got $status)"
+$maskedIwadTestExe = Join-Path $repoRoot 'build\DoomPB-M4MaskedIwadTests.exe'
+Test-Condition (Test-Path -LiteralPath $maskedIwadTestExe -PathType Leaf) "M4-03 optional IWAD masked integration output exists: $maskedIwadTestExe"
+if ($status -ne 0 -or -not (Test-Path -LiteralPath $maskedIwadTestExe -PathType Leaf)) {
+    Write-Host 'Aborting: M4-03 optional IWAD masked integration build failed.' -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ''
+Write-Host '== M4-03 optional IWAD masked overlay integration tests (DI04) =='
+if ([string]::IsNullOrWhiteSpace($IwadPath)) {
+    $maskedIwadOutput = & $maskedIwadTestExe 2>&1 | Out-String
+    $status = $LASTEXITCODE
+    Test-Condition ($status -eq 0) "optional M4-03 DI04 tests exit with 0 without a path (got $status)"
+    Test-Condition ($maskedIwadOutput -match 'NOT RUN') "optional M4-03 DI04 tests report NOT RUN without a path"
+    Test-Condition ($maskedIwadOutput -match 'Cases: 0, assertions: 0, failures: 0') "optional M4-03 DI04 no-argument mode is clean"
+} else {
+    Test-Condition (Test-Path -LiteralPath $IwadPath -PathType Leaf) "explicit owner IWAD path exists for M4-03"
+    if (Test-Path -LiteralPath $IwadPath -PathType Leaf) {
+        $maskedIwadOutput = & $maskedIwadTestExe $IwadPath 2>&1 | Out-String
+        $status = $LASTEXITCODE
+        Test-Condition ($status -eq 0) "optional M4-03 DI04 E1M1/E1M2/E4M1/E1M6 integration exits with 0 (got $status)"
+        Test-Condition ($maskedIwadOutput -match '(?m)^RESULT: PASS') "optional M4-03 DI04 reports PASS"
+        Test-Condition ($maskedIwadOutput -match 'Cases: 1, assertions: 119, failures: 0') "M4-03 DI04 runs 1 case/119 assertions/0 failures"
+        Test-Condition ($maskedIwadOutput -match 'known Ultimate Doom 1\.9ud 1') "M4-03 DI04 observed the known owner IWAD identity"
+        Test-Condition ($maskedIwadOutput -match 'E1M1 masked overlay frame succeeds') "optional M4-03 actually rendered the E1M1 masked frame"
+        Test-Condition ($maskedIwadOutput -match 'E1M2 masked overlay frame succeeds') "optional M4-03 actually rendered the E1M2 masked frame"
+        Test-Condition ($maskedIwadOutput -match 'E4M1 masked overlay frame succeeds') "optional M4-03 actually rendered the E4M1 masked frame"
+        Test-Condition ($maskedIwadOutput -match 'E1M6 bounded player-start/heading view writes real masked pixels') "optional M4-03 observed a real view with visible masked pixels"
+        Test-Condition ($maskedIwadOutput -match 'E1M6 independent raw samples opaque/hole/clip [1-9][0-9]*/[1-9][0-9]*/[1-9][0-9]*; mismatches 0') "optional M4-03 independently replayed raw PATCH/COLORMAP samples match"
+        Test-Condition ($maskedIwadOutput -match 'E1M6 probe records/columns \d+/\d+; direct/composite columns \d+/\d+') "optional M4-03 probe classifies every captured masked column"
+        Test-Condition ($maskedIwadOutput -match 'out-of-post clamp \d+; clipped/clamped/offscreen \d+/\d+/\d+; cache direct/fallback columns \d+/\d+') "optional M4-03 reports out-of-post clamp and composite fallback counters"
+        Test-Condition ($maskedIwadOutput -match 'no byte changed outside the overlay coverage mask') "optional M4-03 overlay audit preserved bytes outside the overlay"
+        Test-Condition ($maskedIwadOutput -match 'owner IWAD MD5 unchanged') "optional M4-03 owner IWAD read-only MD5 unchanged"
+    }
+}
+
+Write-Host ''
 Write-Host '== Smoke tests =='
 
 $result = Invoke-DoomPB -Arguments @('--version')
@@ -1029,6 +1118,7 @@ Test-Condition ($result.Output -match '--version') "--help documents --version"
 Test-Condition ($result.Output -match '--help') "--help documents --help"
 Test-Condition ($result.Output -match '--show-planes') "--help documents --show-planes M4-01 preview"
 Test-Condition ($result.Output -match '--show-sky') "--help documents --show-sky M4-02 preview"
+Test-Condition ($result.Output -match '--show-masked') "--help documents --show-masked M4-03 preview"
 
 $result = Invoke-DoomPB -Arguments @()
 Test-Condition ($result.ExitCode -eq 0) 'startup without arguments exits with 0'

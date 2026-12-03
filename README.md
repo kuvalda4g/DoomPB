@@ -5,7 +5,7 @@ in **PureBasic**. The goal is to reproduce the behaviour of id Software's
 **Linux Doom 1.10** — software renderer, fixed-point arithmetic, 35 Hz game
 ticks and WAD compatibility — rather than to reimagine it.
 
-> **Status: `0.3.0` — M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 partial development slices in the working tree; neither M4 slice adds a commit/tag.**
+> **Status: `0.3.0` — M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 + M4-03 partial development slices in the working tree; none of the M4 slices adds a commit/tag.**
 > This release scope is a **wall-only textured preview**, not a playable Doom
 > engine. The executable validates a WAD read-only, decodes `PLAYPAL`,
 > `COLORMAP`, `PNAMES`, `TEXTURE1`/`TEXTURE2`, composes wall textures and flat/
@@ -42,12 +42,29 @@ ticks and WAD compatibility — rather than to reimagine it.
 > `--show-planes` and compose no sky resource. The opt-in `--show-sky <ExMy>`
 > preview presents the combined walls+flats+sky frame at 3x.
 >
+> M4-03 adds the deferred masked-middle pass: owned `drawseg_t`-equivalent
+> records/openings with exact silhouette clips, raw `texturecolumn` capture during
+> the wall loop, and `R_RenderMaskedSegRange`/`R_DrawMaskedColumn` post drawing in
+> reverse drawseg order after walls, flats and sky. Only opaque PATCH post bytes
+> are written; holes preserve the underlying wall/flat/sky pixel. Direct single-
+> patch columns use vanilla `&127` sampling, while multi-cover/absent-patch
+> columns use a documented safe composed-run fallback. The opt-in
+> `--show-masked <ExMy>` preview presents the combined walls+flats+sky+masked
+> frame at 3x.
+>
 > Actual Windows results: synthetic release suite 39 cases/444 assertions/0
 > failures; owner RI04 1 case/149 assertions/0 failures; M4-01 unit PL01-PL60
 > 60 cases/211 assertions/0 failures; synthetic PI01-PI03 3 cases/76 assertions/
 > 0 failures; owner PI04 1 case/150 assertions/0 failures; M4-02 unit SK01-SK48
 > 48 cases/349 assertions/0 failures; synthetic SI01-SI03 3 cases/140 assertions/
-> 0 failures; owner SI04 1 case/85 assertions/0 failures. Frozen M3-04 values and
+> 0 failures; owner SI04 1 case/85 assertions/0 failures; M4-03 unit DM01-DM64
+> 64 cases/199 assertions/0 failures; synthetic DI01-DI03 3 cases/104 assertions/
+> 0 failures; owner DI04 1 case/119 assertions/0 failures. Executable harness
+> aggregate: **913 cases / 7,185 assertions / 0 failures** without an IWAD and
+> **924 cases / 8,346 assertions / 0 failures** with the owner IWAD; M2 owner
+> `36/240` replaces synthetic `35/221` exactly once. Full `scripts/test.ps1`:
+> **271/271** checks without an IWAD and **369/369** with it, both exit 0. Frozen
+> M3-04 values and
 > M3-05 debug frame hashes (`4A923E4D357C7BD1`, `0C9627E5C2FD8D35`,
 > `9AEB8BDD16834359`) remain reproduced. Owner textured frame observations
 > `183BA53FCECECBC8` (E1M1), `835A0339A38B190E` (E1M2) and
@@ -56,23 +73,21 @@ ticks and WAD compatibility — rather than to reimagine it.
 > first-span column/row samples agree, but a complete same-camera C wall-only
 > image comparison is **REFERENCE UNAVAILABLE**. Owner combined wall+flat frame
 > hashes `B6C3BD9880758292` (E1M1), `D32BD22FF01A9BBB` (E1M2) and
-> `0AFA2E970F9C08C8` (E4M1) remain **NOT LOCKED**. The new owner sky frame hash
-> `DF874858F45C8DCA` (E4M1, SKY4, 71 bands/1191 pixels) is likewise observed
-> **NOT LOCKED** pending an independent same-camera source comparison. Aggregate
-> harness totals are **846 cases / 6,882 assertions / 0 failures** without an IWAD
-> and **856 cases / 7,924 assertions / 0 failures** with the owner IWAD. Full
-> Windows regression scripts run **247/247 checks** without an IWAD and
-> **334/334 checks** with the owner IWAD, both exit 0; seven `--show-sky` CLI
-> smoke cases (14 assertions) plus help coverage pass alongside all prior
-> suites. Real GUI previews E1M1/E1M2/E4M1 open at a 960x600 client area, close
-> with exit 0; E1M1/E1M2 sky-mode captures are pixel-identical to the legacy
-> preview, while E4M1 differs in exactly the 1191 sky pixels (10,719 scaled RGBA
-> samples) inside the marked band. Screenshots are kept only in ignored build
-> storage, not committed.
+> `0AFA2E970F9C08C8` (E4M1) remain **NOT LOCKED**. The owner sky frame hash
+> `DF874858F45C8DCA` (E4M1, SKY4, 71 bands/1191 pixels) and masked E1M6 frame
+> hash `023A6F51F79CE722` (3 masked records/91 columns/2668 pixels) are likewise
+> observed **NOT LOCKED** pending an independent same-camera source comparison.
+> Full Windows regression script runs **369/369 checks** with the owner IWAD and
+> exits 0; seven `--show-sky` and the new `--show-masked` CLI smoke/help cases pass
+> alongside all prior suites. Real GUI previews E1M1/E1M2/E4M1/E1M6 open at a
+> 960x600 client area, close with exit 0; E1M1/E1M2/E4M1 player-start masked
+> frames are pixel-identical to the sky-enabled base because those starts see no
+> masked middle pixels, while E1M6 draws 2,668 masked pixels over the wall/flat
+> base. Screenshots are kept only in ignored build storage, not committed.
 >
-> Missing intentionally: sprites/weapons, two-sided masked midtexture
-> back-to-front overlay, animation, gameplay, audio/saves/demos and verified
-> Linux x64. `<128`-height texture rows use the documented bounded modulo
+> Missing intentionally: sprites/weapons, animation, gameplay, audio/saves/demos
+> and verified Linux x64. `<128`-height texture rows use the documented bounded
+
 > fallback; uncovered mask0 texels follow the composed index0/mask0 policy. CPU
 > timing is a wall-only preview metric, not a Doom FPS claim. Linux x64 runtime
 > is **NOT RUN**. The prior owner release already has release tags
@@ -223,6 +238,15 @@ repository.
 # Build the optional M4-02 real-IWAD sky/source-sampling tests (SI04)
 ./scripts/build.ps1 -SkyIwadTest
 
+# Build the M4-03 masked midtexture/drawseg unit tests (DM01-DM64)
+./scripts/build.ps1 -MaskedTest
+
+# Build the M4-03 synthetic masked overlay integration tests (DI01-DI03)
+./scripts/build.ps1 -MaskedIntegrationTest
+
+# Build the optional M4-03 real-IWAD masked overlay tests (DI04)
+./scripts/build.ps1 -MaskedIwadTest
+
 # Explicit compiler selection
 ./scripts/build.ps1 -CompilerPath 'C:\Program Files\PureBasic\Compilers\pbcompiler.exe'
 ```
@@ -347,6 +371,15 @@ repository.
 # Build the optional M4-02 real-IWAD sky/source-sampling tests (SI04)
 ./scripts/build.sh --sky-iwad-test
 
+# Build the M4-03 masked midtexture/drawseg unit tests (DM01-DM64)
+./scripts/build.sh --masked-test
+
+# Build the M4-03 synthetic masked overlay integration tests (DI01-DI03)
+./scripts/build.sh --masked-integration-test
+
+# Build the optional M4-03 real-IWAD masked overlay tests (DI04)
+./scripts/build.sh --masked-iwad-test
+
 # Explicit compiler selection
 PB_COMPILER=/opt/purebasic/compilers/pbcompiler ./scripts/build.sh
 ```
@@ -369,8 +402,10 @@ integration (WI01-WI03), the M3-06 textured wall-column/`COLORMAP` lighting suit
 release integration matrix (MR01-MR36 + RI01-RI03), BEN01 wall-only frame timing,
 the M4-01 visplane/real-flat/`zlight` suite (PL01-PL60), its synthetic combined
 wall+flat integration (PI01-PI03), the M4-02 sky mapping/frame/cache suite
-(SK01-SK48), its synthetic sky integration (SI01-SI03), and all optional IWAD
-harnesses (NOT RUN without a supplied path; M4-01 PI04 and M4-02 SI04 included),
+(SK01-SK48), its synthetic sky integration (SI01-SI03), the M4-03 masked
+midtexture/drawseg suite (DM01-DM64), its synthetic masked overlay integration
+(DI01-DI03), and all optional IWAD harnesses (NOT RUN without a supplied path;
+M4-01 PI04, M4-02 SI04 and M4-03 DI04 included),
 plus smoke tests against the produced executable. They need no game data and no graphical
 display for the synthetic suite; no window is opened by the automated suite
 without an explicit IWAD path. `--show-title`, `--show-walls` and
@@ -382,7 +417,7 @@ reported separately when a display is actually available.
 
 ./scripts/test.ps1 -IwadPath 'D:\path\to\legally-owned\DOOM.WAD'
 # Windows; adds read-only M3-03/M3-04 I04, M3-05 WI04, M3-06 TI04, M3-07 RI04,
-# and --map-info CLI checks
+# M4-01 PI04, M4-02 SI04, M4-03 DI04 and --map-info CLI checks
 ```
 
 ```bash
@@ -390,7 +425,7 @@ reported separately when a display is actually available.
 
 IWAD_PATH=/path/to/legally-owned/DOOM.WAD ./scripts/test.sh
 # Linux; adds read-only M3-03/M3-04 I04, M3-05 WI04, M3-06 TI04, M3-07 RI04,
-# and --map-info CLI checks
+# M4-01 PI04, M4-02 SI04, M4-03 DI04 and --map-info CLI checks
 ```
 
 A test run fails with a non-zero exit code if any check fails.
@@ -416,6 +451,9 @@ DoomPB --iwad <path> --show-planes <ExMy>
 DoomPB --iwad <path> --show-sky <ExMy>
                                         Render the M4-02 combined walls+
                                         flats+episode-sky frame at 3x.
+DoomPB --iwad <path> --show-masked <ExMy>
+                                        Render the M4-03 combined walls+
+                                        flats+sky+masked-middle frame at 3x.
 DoomPB                                   Print the bootstrap status and exit.
 ```
 
@@ -438,8 +476,10 @@ and leaves `F_SKY1` regions deferred rather than substituting a flat texture.
 `F_SKY1` visplane bands through the episode texture (`SKY1`-`SKY4`), with exact
 vanilla angle/vertical/width-mask sampling and `COLORMAP[0]`. A frame with no
 visible marked band is byte-identical to `--show-planes` and composes no sky
-texture. Neither preview has masked-midtexture back-to-front overlay, sprites,
-weapon or gameplay overlay.
+texture. `--show-masked <ExMy>` additionally renders the deferred masked-middle
+overlay after walls, flats and sky, in reverse drawseg order with owned clip
+snapshots; transparent PATCH holes preserve the underlying frame. None of these
+previews has sprites, weapon or gameplay overlay.
 
 | Exit code | Meaning |
 |---|---|

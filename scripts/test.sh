@@ -71,6 +71,9 @@ PLANE_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4PlaneIwadTests"
 SKY_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4SkyUnitTests"
 SKY_INTEGRATION_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4SkyTests"
 SKY_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4SkyIwadTests"
+MASKED_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4MaskedUnitTests"
+MASKED_INTEGRATION_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4MaskedTests"
+MASKED_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4MaskedIwadTests"
 M3_RELEASE_TEST_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseTests"
 M3_RELEASE_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseIwadTests"
 M3_RELEASE_BENCHMARK_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseBenchmark"
@@ -2663,6 +2666,283 @@ else
     fi
 fi
 
+printf '\n== M4-03 masked midtexture/drawseg unit test build ==\n'
+run_build --check --masked-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03 masked unit test syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-03 masked unit test syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 masked unit test syntax check failed.\n' >&2
+    exit 1
+fi
+run_build --masked-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03 masked unit test build exits with 0\n'
+else
+    printf 'FAIL: M4-03 masked unit test build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 masked unit test build failed.\n' >&2
+    exit 1
+fi
+CHECKS=$((CHECKS + 1))
+if [ -f "${MASKED_TEST_BIN}" ]; then
+    printf 'PASS: M4-03 masked unit test output exists: %s\n' "${MASKED_TEST_BIN}"
+else
+    printf 'FAIL: M4-03 masked unit test output missing: %s\n' "${MASKED_TEST_BIN}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 masked unit test output missing.\n' >&2
+    exit 1
+fi
+
+printf '\n== M4-03 masked midtexture/drawseg unit tests (DM01-DM64) ==\n'
+masked_unit_output="$("${MASKED_TEST_BIN}" 2>&1)"
+masked_unit_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${masked_unit_status}" -eq 0 ]; then
+    printf 'PASS: synthetic M4-03 masked unit tests exit with 0\n'
+else
+    printf 'FAIL: synthetic M4-03 masked unit tests exit with %s\n' "${masked_unit_status}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${masked_unit_output}" | grep -Eq -- '^RESULT: PASS'; then
+    printf 'PASS: M4-03 DM01-DM64 reports PASS\n'
+else
+    printf 'FAIL: M4-03 masked unit suite did not report PASS\n%s\n' "${masked_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${masked_unit_output}" | grep -q -- 'Cases: 64, assertions: 199, failures: 0'; then
+    printf 'PASS: M4-03 unit suite runs 64 cases/199 assertions/0 failures\n'
+else
+    printf 'FAIL: M4-03 masked unit case/assertion totals differ\n%s\n' "${masked_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+for marker in 'CASE DM01:' 'CASE DM64:'; do
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_unit_output}" | grep -q -- "${marker}"; then
+        printf 'PASS: M4-03 unit execution marker %s present\n' "${marker}"
+    else
+        printf 'FAIL: M4-03 unit execution marker %s missing\n%s\n' "${marker}" "${masked_unit_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+done
+
+printf '\n== M4-03 synthetic masked overlay integration build ==\n'
+run_build --check --masked-integration-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03 synthetic masked integration syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-03 synthetic masked integration syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 synthetic masked integration syntax check failed.\n' >&2
+    exit 1
+fi
+run_build --masked-integration-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03 synthetic masked integration build exits with 0\n'
+else
+    printf 'FAIL: M4-03 synthetic masked integration build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 synthetic masked integration build failed.\n' >&2
+    exit 1
+fi
+CHECKS=$((CHECKS + 1))
+if [ -f "${MASKED_INTEGRATION_TEST_BIN}" ]; then
+    printf 'PASS: M4-03 synthetic masked integration output exists: %s\n' "${MASKED_INTEGRATION_TEST_BIN}"
+else
+    printf 'FAIL: M4-03 synthetic masked integration output missing: %s\n' "${MASKED_INTEGRATION_TEST_BIN}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 synthetic masked integration output missing.\n' >&2
+    exit 1
+fi
+
+printf '\n== M4-03 synthetic masked overlay integration tests (DI01-DI03) ==\n'
+masked_integration_output="$("${MASKED_INTEGRATION_TEST_BIN}" 2>&1)"
+masked_integration_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${masked_integration_status}" -eq 0 ]; then
+    printf 'PASS: synthetic M4-03 masked integration tests exit with 0\n'
+else
+    printf 'FAIL: synthetic M4-03 masked integration tests exit with %s\n' "${masked_integration_status}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${masked_integration_output}" | grep -Eq -- '^RESULT: PASS'; then
+    printf 'PASS: M4-03 DI01-DI03 reports PASS\n'
+else
+    printf 'FAIL: M4-03 synthetic masked integration did not report PASS\n%s\n' "${masked_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${masked_integration_output}" | grep -q -- 'Cases: 3, assertions: 104, failures: 0'; then
+    printf 'PASS: M4-03 synthetic integration runs 3 cases/104 assertions/0 failures\n'
+else
+    printf 'FAIL: M4-03 synthetic masked integration case/assertion totals differ\n%s\n' "${masked_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+for marker in 'CASE DI01:' 'CASE DI02:' 'CASE DI03:'; do
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_integration_output}" | grep -q -- "${marker}"; then
+        printf 'PASS: M4-03 synthetic integration execution marker %s present\n' "${marker}"
+    else
+        printf 'FAIL: M4-03 synthetic integration marker %s missing\n%s\n' "${marker}" "${masked_integration_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+done
+
+printf '\n== M4-03 optional IWAD masked overlay integration build ==\n'
+run_build --check --masked-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03 optional IWAD masked integration syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-03 optional IWAD masked integration syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 optional IWAD masked integration syntax check failed.\n' >&2
+    exit 1
+fi
+run_build --masked-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03 optional IWAD masked integration build exits with 0\n'
+else
+    printf 'FAIL: M4-03 optional IWAD masked integration build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 optional IWAD masked integration build failed.\n' >&2
+    exit 1
+fi
+CHECKS=$((CHECKS + 1))
+if [ -f "${MASKED_IWAD_TEST_BIN}" ]; then
+    printf 'PASS: M4-03 optional IWAD masked integration output exists: %s\n' "${MASKED_IWAD_TEST_BIN}"
+else
+    printf 'FAIL: M4-03 optional IWAD masked integration output missing: %s\n' "${MASKED_IWAD_TEST_BIN}" >&2
+    FAILURES=$((FAILURES + 1))
+    printf 'Aborting: M4-03 optional IWAD masked integration output missing.\n' >&2
+    exit 1
+fi
+
+printf '\n== M4-03 optional IWAD masked overlay integration tests (DI04) ==\n'
+if [ -z "${IWAD_PATH}" ]; then
+    masked_iwad_output="$("${MASKED_IWAD_TEST_BIN}" 2>&1)"
+    masked_iwad_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${masked_iwad_status}" -eq 0 ]; then
+        printf 'PASS: optional M4-03 DI04 tests exit with 0 without a WAD path\n'
+    else
+        printf 'FAIL: optional M4-03 DI04 tests exit with %s\n' "${masked_iwad_status}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -q -- 'NOT RUN'; then
+        printf 'PASS: optional M4-03 DI04 tests report NOT RUN without a path\n'
+    else
+        printf 'FAIL: optional M4-03 DI04 tests did not report NOT RUN\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -q -- 'Cases: 0, assertions: 0, failures: 0'; then
+        printf 'PASS: optional M4-03 DI04 no-argument mode is clean\n'
+    else
+        printf 'FAIL: optional M4-03 DI04 no-argument totals differ\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+else
+    CHECKS=$((CHECKS + 1))
+    if [ -f "${IWAD_PATH}" ]; then
+        printf 'PASS: explicit owner IWAD path exists for M4-03\n'
+    else
+        printf 'FAIL: explicit owner IWAD path does not exist for M4-03\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    masked_iwad_output="$("${MASKED_IWAD_TEST_BIN}" "${IWAD_PATH}" 2>&1)"
+    masked_iwad_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${masked_iwad_status}" -eq 0 ]; then
+        printf 'PASS: optional M4-03 DI04 E1M1/E1M2/E4M1/E1M6 integration exits with 0\n'
+    else
+        printf 'FAIL: optional M4-03 DI04 integration exits with %s\n' "${masked_iwad_status}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -Eq -- '^RESULT: PASS'; then
+        printf 'PASS: optional M4-03 DI04 reports PASS\n'
+    else
+        printf 'FAIL: optional M4-03 DI04 did not report PASS\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -q -- 'Cases: 1, assertions: 119, failures: 0'; then
+        printf 'PASS: M4-03 DI04 runs 1 case/119 assertions/0 failures\n'
+    else
+        printf 'FAIL: M4-03 DI04 case/assertion totals differ\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -q -- 'known Ultimate Doom 1.9ud 1'; then
+        printf 'PASS: M4-03 DI04 observed the known owner IWAD identity\n'
+    else
+        printf 'FAIL: M4-03 DI04 known IWAD identity observation missing\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    for map_name in E1M1 E1M2 E4M1; do
+        CHECKS=$((CHECKS + 1))
+        if printf '%s\n' "${masked_iwad_output}" | grep -q -- "${map_name} masked overlay frame succeeds"; then
+            printf 'PASS: optional M4-03 %s masked frame rendered\n' "${map_name}"
+        else
+            printf 'FAIL: optional M4-03 %s masked frame measurement missing\n%s\n' "${map_name}" "${masked_iwad_output}" >&2
+            FAILURES=$((FAILURES + 1))
+        fi
+    done
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -q -- 'E1M6 bounded player-start/heading view writes real masked pixels'; then
+        printf 'PASS: optional M4-03 observed a real view with visible masked pixels\n'
+    else
+        printf 'FAIL: optional M4-03 real visible masked pixel observation missing\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -Eq -- 'E1M6 independent raw samples opaque/hole/clip [1-9][0-9]*/[1-9][0-9]*/[1-9][0-9]*; mismatches 0'; then
+        printf 'PASS: optional M4-03 independently replayed raw PATCH/COLORMAP samples match\n'
+    else
+        printf 'FAIL: optional M4-03 independent raw sample verification missing\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -Eq -- 'E1M6 probe records/columns [0-9]+/[0-9]+; direct/composite columns [0-9]+/[0-9]+'; then
+        printf 'PASS: optional M4-03 probe classifies every captured masked column\n'
+    else
+        printf 'FAIL: optional M4-03 probe classification summary missing\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -Eq -- 'out-of-post clamp [0-9]+; clipped/clamped/offscreen [0-9]+/[0-9]+/[0-9]+; cache direct/fallback columns [0-9]+/[0-9]+'; then
+        printf 'PASS: optional M4-03 reports out-of-post clamp and composite fallback counters\n'
+    else
+        printf 'FAIL: optional M4-03 clamp/fallback counters missing\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -q -- 'no byte changed outside the overlay coverage mask'; then
+        printf 'PASS: optional M4-03 overlay audit preserved bytes outside the overlay\n'
+    else
+        printf 'FAIL: optional M4-03 overlay audit measurement missing\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if printf '%s\n' "${masked_iwad_output}" | grep -q -- 'owner IWAD MD5 unchanged'; then
+        printf 'PASS: optional M4-03 owner IWAD read-only MD5 unchanged\n'
+    else
+        printf 'FAIL: optional M4-03 owner IWAD unchanged verification missing\n%s\n' "${masked_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
+
 printf '\n== Smoke tests ==\n'
 
 check_case '--version exits with 0 and prints DoomPB 0.3.0' 0 '^DoomPB 0\.3\.0$' --version
@@ -2693,6 +2973,13 @@ if printf '%s\n' "${help_output}" | grep -q -- '--show-sky'; then
     printf 'PASS: --help documents the M4-02 --show-sky preview\n'
 else
     printf 'FAIL: --help does not document --show-sky\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${help_output}" | grep -q -- '--show-masked'; then
+    printf 'PASS: --help documents the M4-03 --show-masked preview\n'
+else
+    printf 'FAIL: --help does not document --show-masked\n' >&2
     FAILURES=$((FAILURES + 1))
 fi
 

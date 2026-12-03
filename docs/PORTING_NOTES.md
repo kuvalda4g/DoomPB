@@ -2494,6 +2494,96 @@ screen X, independent middle/top/bottom clip/stepping, deferred
 - Duplicate lump names keep the original ordering and last-match lookup rule;
   zero-length marker lumps are valid.
 
+## M4-03 - masked midtextures and drawsegs (partial M4)
+
+Source correspondence (`linuxdoom-1.10` commit
+`a77dfb96cb91780ca334d0d4cfd86957558007e0`):
+
+- `r_defs.h drawseg_t` -> owned `DrawSegRecord` in `src/Renderer/DrawSegs.pbi`.
+  One record is emitted per chronological `WallSpan` in inclusive `[FirstX,LastX]`
+  order, never per linedef/subsector. Records store seg/linedef/side/sector
+  identity, `scale1`/`scale2`/`scalestep`, `sIL_NONE/SIL_TOP/SIL_BOTTOM/SIL_BOTH`,
+  `bsilheight`/`tsilheight` with the `MAXINT`/`MININT` sentinels, constant
+  `screenheightarray`/`negonearray` clips versus exact post-wall
+  `ceilingclip`/`floorclip` snapshots, and per-column masked `texturecolumn`.
+- `r_segs.c R_StoreWallRange` -> `DrawSegFramePrepare`/`DrawSegCaptureBegin`/
+  `DrawSegCaptureMaskedColumn`/`DrawSegCaptureFinalize`. Silhouette decisions use
+  the same strict `>`/`<` comparisons and the independent closed-interval
+  `backceiling <= frontfloor` / `backfloor >= frontceiling` overrides. Snapshots
+  are copied after the complete span mutates the shared clip arrays. Masked spans
+  force both silhouette bits in both tiers exactly as the source.
+- `r_segs.c R_RenderSegLoop` masked column -> `TexturedWallDrawSpan` capture hook.
+  Only masked records require a raw `texturecolumn`; non-masked spans remain
+  byte-identical to M3-06.
+- `r_segs.c R_RenderMaskedSegRange` -> `MaskedRenderSegRange`. Scale starts at
+  `scale1 + (x1-ds.x1)*scalestep` and advances once per x even for consumed/empty
+  columns; a captured column is drawn and consumed exactly once.
+- `r_things.c R_DrawMaskedColumn` -> `MaskedDrawColumn`: `sprtopscreen =
+  centeryfixed - FixedMul(texturemid,scale)`, per-post
+  `topscreen = sprtopscreen + scale*topdelta`, `bottomscreen = topscreen +
+  scale*length`, `dc_yl = (topscreen+FRACUNIT-1)>>FRACBITS`, `dc_yh =
+  (bottomscreen-1)>>FRACBITS`, clip to `mfloorclip-1`/`mceilingclip+1`, then
+  post-relative sampling. `COLORMAP[scalelight[lightnum][scaleindex]]` is reused.
+- `r_main.c R_RenderPlayerView` order -> the masked overlay runs only after walls,
+  flats and sky, sweeping drawsegs in reverse creation order. No distance sort or
+  BSP rewalk is introduced.
+
+Deliberate/safe differences:
+
+- Overflow policy differs from pinned Linux Doom 1.10
+  (`a77dfb96cb91780ca334d0d4cfd86957558007e0`): `MAXDRAWSEGS` is defined in
+  `r_defs.h`, and `R_StoreWallRange` (`r_segs.c`) has an unconditional early
+  `return` at `&drawsegs[MAXDRAWSEGS]`, skipping the remaining wall silently.
+  `MAXOPENINGS` is defined in `r_plane.c`; it has no equivalent safe skip path -
+  `R_DrawPlanes` only diagnoses an overflow via `I_Error` when `RANGECHECK` is
+  enabled. DoomPB instead uses explicit, checked per-frame caps and rejects the
+  whole frame transactionally; openings are owned arena offsets rather than
+  pointers biased by `-x1`.
+- Direct raw PATCH columns are used only when exactly one catalog patch covers a
+  column and its resolved WAD lump index is nonzero. Multi-cover or zero-cover
+  columns use safe `TextureCompose`-derived opaque runs; this is the documented
+  fallback, not an approximation of the direct algorithm.
+- Direct columns keep vanilla post-relative `&127` sampling with a bounded
+  length clamp (the original could read padding/adjacent memory). Composed
+  fallback runs use a documented linear run-relative row so long runs are not
+  limited to 128 rows.
+- Raw `texturecolumn` is stored as a full `Long` with a separate pending-state
+  byte, so low16 `32767` does not collide with a consumed sentinel. Palette 0/255
+  are ordinary opaque values; holes never read COLORMAP or write a substitute.
+- Masked clip snapshots are copied into owned openings; they are never mutated by
+  later walls. Fully clipped/empty columns are consumed without writes.
+
+Verification evidence (Windows x64, PureBasic 6.41):
+
+- DM01-DM64 64 cases/199 assertions/0 failures; DI01-DI03 3/104/0; owner DI04
+  1/119/0. Synthetic M01 base/masked frames match the independent oracle
+  byte-for-byte (`A367119377B8CED4`/`04DDDF91492F44A7`; fixture SHA256
+  `FF5F8B01C6B0014D1B87B2BC35A333FBDA6075F2E5833BE5F53C733B29894DB5`).
+- DI04 owner IWAD 12,408,292 bytes/MD5
+  `c4fe9fd920207691a9f493668e0a2083` read-only unchanged. E1M1/E1M2/E4M1 player
+  starts see no masked pixels and equal their sky base hashes; bounded E1M6
+  heading-0 view writes 18 cells/495 pixels, base wall/regular `440/55`, changed
+  477, hash `78E1CD73E03B2045` **NOT LOCKED**. Real GUI `--show-masked` E1M6
+  player start draws 3 records/91 columns/2,668 pixels, final hash
+  `023A6F51F79CE722` **NOT LOCKED**.
+- DI04 independent raw audit: the internal test-only probe captures all masked
+  records/columns before the overlay sweep. E1M6 heading-0 has 18/18 direct
+  columns (0 composite), and a from-scratch raw TEXTURE1/TEXTURE2/PATCH-post +
+  raw COLORMAP replay matched 495 opaque texels, 189 transparent-hole bytes and
+  36 clip-boundary texels with 0 mismatches. Out-of-post clamps 0, composite
+  fallback columns/runs 0/0 for this bounded view. Probe snapshots have no CLI
+  entry point.
+- Executable harness aggregate: **913 cases / 7,185 assertions / 0 failures**
+  without an IWAD and **924 cases / 8,346 assertions / 0 failures** with the
+  owner IWAD; M2 owner `36/240` replaces synthetic `35/221` exactly once.
+  `scripts/test.ps1`: **271/271** checks without an IWAD and **369/369** with it,
+  both exit 0. New owner frame hashes stay **NOT LOCKED** pending an independent
+  same-camera source comparison. Linux x64 remains **NOT RUN**. No commercial
+  payload, pixels, coordinates or captures are stored.
+- Documentation lookup for this increment: Context7 **NOT NEEDED**; no new
+  external library/API was introduced, and uncertain PureBasic 6.41 constructs
+  were adjudicated with the installed compiler and official help.
+
 ## Handling of game data
 
 No commercial IWAD/PWAD content, extracted graphics, sounds or music is stored in

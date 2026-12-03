@@ -3,6 +3,67 @@
 All notable changes to DoomPB are recorded here. The project is licensed under
 GPL-2.0-only; commercial Doom game data is never included.
 
+## [Unreleased] - M4-03 masked midtextures and drawsegs (partial M4)
+
+M4-03 adds the deferred back-to-front masked-middle pass. The wall loop captures
+each masked span's raw `texturecolumn` into owned `drawseg_t`-equivalent records
+with exact silhouette/openings snapshots, then `R_RenderMaskedSegRange`/
+`R_DrawMaskedColumn` post drawing runs after walls, flats and sky in reverse
+drawseg order. Only opaque PATCH post bytes are written; holes preserve the
+underlying pixel. Single-patch columns use vanilla `&127` sampling; multi-cover
+or absent-patch columns use a documented safe composed-run fallback. The opt-in
+`--show-masked <ExMy>` preview combines walls, flats, sky and masked middles at
+3x. Application version remains `0.3.0`; prior APIs, outputs, golden hashes and
+CLI modes are unchanged.
+
+### Added
+
+- `src/Renderer/DrawSegs.pbi`: owned drawseg records, checked openings/pending
+  arenas, SIL_NONE/TOP/BOTTOM/BOTH, `bsilheight`/`tsilheight` sentinels, exact
+  post-wall top/bottom clip snapshots, one-time masked column capture/consumption
+  and numeric statistics.
+- `src/Renderer/MaskedTextureCache.pbi`: referenced masked texture cache with
+  direct raw-PATCH columns and safe `TextureCompose`-derived fallback runs.
+- `src/Renderer/MaskedDraw.pbi`: `R_DrawMaskedColumn` post primitive,
+  `MaskedRenderSegRange`, coverage/tally and partial-range consumption.
+- `WallTextureMapping.pbi`/`WallTextureCache.pbi`: masked middle pegging
+  (`min` ceiling, `DONTPEGBOTTOM`) and masked material plan fields.
+- `TexturedWallDraw.pbi`: optional drawseg capture hook; non-masked spans remain
+  byte-identical.
+- `PlaneRenderMain.pbi`/`PlaneDraw.pbi`: opt-in masked overlay after walls/flats/
+  sky, reverse sweep, base/final hashes, overlay audit and `PlaneRenderGetMaskedStats`.
+- `--show-masked` CLI parsing/help/title/diagnostics.
+- `scripts/gen_masked_golden.py` independent masked oracle and tracked synthetic
+  fixture `tests/fixtures/m4_masked_golden.pbi`.
+- `tests/unit/masked_render_tests.pb` DM01-DM64, `tests/integration/m4_masked_tests.pb`
+  DI01-DI03, `tests/integration/masked_support.pbi`, optional
+  `tests/integration/m4_masked_iwad_tests.pb` DI04; wired `-MaskedTest`,
+  `-MaskedIntegrationTest`, `-MaskedIwadTest` and Bash equivalents.
+
+### Verified (Windows x64, PureBasic 6.41)
+
+- DM01-DM64: 64 cases, 199 assertions, 0 failures.
+- DI01-DI03: 3 cases, 104 assertions, 0 failures; synthetic M01 full base and
+  masked frames match the independent oracle byte-for-byte; base hash
+  `A367119377B8CED4`, final hash `04DDDF91492F44A7`; overlay
+  writes/unique/repeated `18229/15869/2360`; base wall/regular/sky/uncovered
+  `2566/0/5330/7973`; fixture SHA256
+  `FF5F8B01C6B0014D1B87B2BC35A333FBDA6075F2E5833BE5F53C733B29894DB5`.
+- DI04 owner: 1 case, 119 assertions, 0 failures; IWAD 12,408,292 bytes/MD5
+  `c4fe9fd920207691a9f493668e0a2083` read-only unchanged. E1M1/E1M2/E4M1 masked
+  frames equal their sky-enabled base hashes (`B6C3BD9880758292`,
+  `D32BD22FF01A9BBB`, `DF874858F45C8DCA`) because those player starts write no
+  masked pixels. E1M6 at heading 0 writes 18 masked cells/495 pixels over base
+  wall/regular `440/55`, changed 477, hash `78E1CD73E03B2045` **NOT LOCKED**.
+- Executable harness aggregate: **913 cases / 7,185 assertions / 0 failures**
+  without an IWAD and **924 cases / 8,346 assertions / 0 failures** with the
+  owner IWAD; M2 owner `36/240` replaces synthetic `35/221` exactly once.
+  `scripts/test.ps1`: **271/271** checks without an IWAD and **369/369** with it,
+  both exit 0.
+- Real GUI `--show-masked`: E1M1/E1M2/E4M1 player starts equal their sky base
+  frames; E1M6 draws 3 masked records/91 columns/2,668 pixels over base
+  wall/regular `2151/517`, final hash `023A6F51F79CE722` **NOT LOCKED**.
+
 ## [Unreleased] - M4-02 episode sky rendering (partial M4)
 
 M4-02 adds episode sky rendering inside the unchanged creation-order

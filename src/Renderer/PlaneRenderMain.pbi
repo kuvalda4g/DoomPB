@@ -97,6 +97,9 @@ XIncludeFile "PlaneDraw.pbi"
 XIncludeFile "SkyMapping.pbi"
 XIncludeFile "SkyTextureCache.pbi"
 XIncludeFile "SkyDraw.pbi"
+XIncludeFile "MaskedTextureCache.pbi"
+XIncludeFile "DrawSegs.pbi"
+XIncludeFile "MaskedDraw.pbi"
 
 #PLANERENDER_Magic = $504C4D31
 #PLANERENDER_MaxSpans = 200000
@@ -235,6 +238,61 @@ Structure PlaneRenderResult
   SkySkyUnique.l
   SkyUncoveredPixels.l
   SkyMaskBytes.q
+  ; M4-03 masked drawseg overlay; all zero in legacy modes.
+  MaskedEnabled.l
+  DrawSegCount.l
+  DrawSegMaskedRecords.l
+  DrawSegMaskedCells.l
+  DrawSegCapturedColumns.l
+  DrawSegConsumedColumns.l
+  DrawSegPendingColumns.l
+  DrawSegSilNone.l
+  DrawSegSilTop.l
+  DrawSegSilBottom.l
+  DrawSegSilBoth.l
+  DrawSegTopSnapshots.l
+  DrawSegBottomSnapshots.l
+  DrawSegConstantTop.l
+  DrawSegConstantBottom.l
+  DrawSegRecordBytes.q
+  DrawSegClipBytes.q
+  DrawSegPendingBytes.q
+  DrawSegTotalBytes.q
+  DrawSegAllocations.l
+  MaskedCacheCount.l
+  MaskedCacheDirectTextures.l
+  MaskedCacheFallbackTextures.l
+  MaskedCacheDirectColumns.l
+  MaskedCacheFallbackColumns.l
+  MaskedCacheDirectPosts.l
+  MaskedCacheFallbackRuns.l
+  MaskedCacheDataBytes.q
+  MaskedCachePeakBytes.q
+  MaskedCacheAllocations.l
+  MaskedProcessedRecords.l
+  MaskedProcessedColumns.l
+  MaskedSkippedConsumed.l
+  MaskedEmptyColumns.l
+  MaskedPosts.l
+  MaskedPostRows.l
+  MaskedWrites.l
+  MaskedUniquePixels.l
+  MaskedRepeatedWrites.l
+  MaskedOutOfPostSamples.l
+  MaskedClippedPosts.l
+  MaskedClampedRows.l
+  MaskedOffscreenRows.l
+  MaskedBaseWall.l
+  MaskedBaseRegular.l
+  MaskedBaseSky.l
+  MaskedBaseUncovered.l
+  MaskedChangedBytes.l
+  MaskedOutsideOverlayDiff.l
+  MaskedOverlayBytes.q
+  MaskedBaseCopyBytes.q
+  MaskedBaseHash.q
+  MaskedFinalHash.q
+  MaskedOverlayAllocations.l
 EndStructure
 
 Global gPlaneRenderMain_LastError.s = ""
@@ -348,6 +406,119 @@ Procedure.i PlaneRenderCoverageAudit(*Coverage.Byte, *CoveredPixels.Long)
   ProcedureReturn #True
 EndProcedure
 
+; Independent masked-overlay audit. The overlay mask must be 0/1; every unique
+; overlay pixel is classified against the immutable base wall/regular/sky masks,
+; intersections must sum to the unique count, bytes outside the overlay must be
+; unchanged against the pre-overlay copy, and changed bytes are inside it.
+Procedure.i PlaneRenderMaskedOverlayAudit(*Frame.FrameBuffer, *BaseCopy.Byte,
+                                          *Overlay.Byte,
+                                          *WallMask.Byte, *PlaneMask.Byte,
+                                          *SkyMask.Byte,
+                                          *Unique.Long, *BaseWall.Long,
+                                          *BaseRegular.Long, *BaseSky.Long,
+                                          *BaseUncovered.Long, *Changed.Long,
+                                          *OutsideDiff.Long, *MaskErrors.Long)
+  Protected cell.i
+  Protected overlayValue.i
+  Protected wallValue.i
+  Protected planeValue.i
+  Protected skyValue.i
+  Protected unique.l = 0
+  Protected baseWall.l = 0
+  Protected baseRegular.l = 0
+  Protected baseSky.l = 0
+  Protected baseUncovered.l = 0
+  Protected changed.l = 0
+  Protected outsideDiff.l = 0
+  Protected maskErrors.l = 0
+
+  PlaneRenderSetError("")
+  If *Frame = 0 Or *Frame\Magic <> #FRAMEBUFFER_Magic Or
+     *Frame\Width <> #PLANERENDER_FrameWidth Or *Frame\Height <> #PLANERENDER_FrameHeight Or
+     *Frame\PixelCount <> #PLANERENDER_FramePixelCount Or *Frame\Pixels = 0 Or
+     *BaseCopy = 0 Or *Overlay = 0 Or *WallMask = 0
+    PlaneRenderSetError("Masked overlay audit: frame/base/overlay/mask is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  For cell = 0 To Int(#PLANERENDER_FramePixelCount) - 1
+    overlayValue = PeekA(*Overlay + cell)
+    If overlayValue <> 0 And overlayValue <> 1
+      maskErrors + 1
+      overlayValue = 0
+    EndIf
+    If overlayValue = 1
+      If PeekA(*Frame\Pixels + cell) <> PeekA(*BaseCopy + cell)
+        changed + 1
+      EndIf
+      unique + 1
+      wallValue = PeekA(*WallMask + cell)
+      planeValue = 0
+      skyValue = 0
+      If *PlaneMask <> 0
+        planeValue = PeekA(*PlaneMask + cell)
+      EndIf
+      If *SkyMask <> 0
+        skyValue = PeekA(*SkyMask + cell)
+      EndIf
+      If wallValue <> 0 And wallValue <> 1
+        maskErrors + 1
+        wallValue = 0
+      EndIf
+      If planeValue <> 0 And planeValue <> 1
+        maskErrors + 1
+        planeValue = 0
+      EndIf
+      If skyValue <> 0 And skyValue <> 1
+        maskErrors + 1
+        skyValue = 0
+      EndIf
+      If wallValue <> 0
+        baseWall + 1
+      ElseIf planeValue <> 0
+        baseRegular + 1
+      ElseIf skyValue <> 0
+        baseSky + 1
+      Else
+        baseUncovered + 1
+      EndIf
+    Else
+      If PeekA(*Frame\Pixels + cell) <> PeekA(*BaseCopy + cell)
+        outsideDiff + 1
+      EndIf
+    EndIf
+  Next
+  If baseWall + baseRegular + baseSky + baseUncovered <> unique
+    PlaneRenderSetError("Masked overlay audit: base intersections do not sum to the unique overlay pixels.")
+    ProcedureReturn #False
+  EndIf
+  If *Unique <> 0
+    PokeL(*Unique, unique)
+  EndIf
+  If *BaseWall <> 0
+    PokeL(*BaseWall, baseWall)
+  EndIf
+  If *BaseRegular <> 0
+    PokeL(*BaseRegular, baseRegular)
+  EndIf
+  If *BaseSky <> 0
+    PokeL(*BaseSky, baseSky)
+  EndIf
+  If *BaseUncovered <> 0
+    PokeL(*BaseUncovered, baseUncovered)
+  EndIf
+  If *Changed <> 0
+    PokeL(*Changed, changed)
+  EndIf
+  If *OutsideDiff <> 0
+    PokeL(*OutsideDiff, outsideDiff)
+  EndIf
+  If *MaskErrors <> 0
+    PokeL(*MaskErrors, maskErrors)
+  EndIf
+  gPlaneRenderMain_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
 ; ---------------------------------------------------------------------------
 ; Transactional combined wall + plane frame build
 ; ---------------------------------------------------------------------------
@@ -365,7 +536,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                              *Result.PlaneRenderResult,
                              RequirePlanePixels.i = #False,
                              *Trace.PlaneSpanTrace = 0,
-                             *Sky.SkyConfig = 0)
+                             *Sky.SkyConfig = 0,
+                             *Masked.MaskedRenderConfig = 0)
   Protected cameraX.l = 0
   Protected cameraY.l = 0
   Protected cameraHeading.q = 0
@@ -475,6 +647,77 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   Protected skyMaskBytes.q = 0
   Protected *skyContextPtr.SkyDrawContext = 0
   Protected *planeCoveragePtr.Byte = 0
+  ; M4-03 masked drawseg overlay locals.
+  Protected maskedRequested.i = #False
+  Protected testFailureStage.l = 0
+  Protected probeRequested.i = #False
+  Protected *probe.MaskedRenderProbe = 0
+  Protected maskedEnabled.i = #False
+  Protected drawSegs.DrawSegFrame
+  Protected maskedCache.MaskedTextureCache
+  Protected maskedTally.MaskedDrawTally
+  Protected drawSegStarted.i = #False
+  Protected maskedCacheStarted.i = #False
+  Protected maskedTallyStarted.i = #False
+  Protected *overlay.Byte = 0
+  Protected overlayMemory.i = 0
+  Protected *baseCopy.Byte = 0
+  Protected baseCopyMemory.i = 0
+  Protected overlayAllocCount.l = 0
+  Protected planeCoverageForMasked.i = #False
+  Protected drawSegCount.l = 0
+  Protected drawSegMaskedRecords.l = 0
+  Protected drawSegMaskedCells.l = 0
+  Protected drawSegCaptured.l = 0
+  Protected drawSegConsumed.l = 0
+  Protected drawSegPending.l = 0
+  Protected drawSegSilNone.l = 0
+  Protected drawSegSilTop.l = 0
+  Protected drawSegSilBottom.l = 0
+  Protected drawSegSilBoth.l = 0
+  Protected drawSegTopSnapshots.l = 0
+  Protected drawSegBottomSnapshots.l = 0
+  Protected drawSegConstantTop.l = 0
+  Protected drawSegConstantBottom.l = 0
+  Protected drawSegRecordBytes.q = 0
+  Protected drawSegClipBytes.q = 0
+  Protected drawSegPendingBytes.q = 0
+  Protected drawSegTotalBytes.q = 0
+  Protected drawSegAllocCount.l = 0
+  Protected maskedCacheCount.l = 0
+  Protected maskedCacheDirectTextures.l = 0
+  Protected maskedCacheFallbackTextures.l = 0
+  Protected maskedCacheDirectColumns.l = 0
+  Protected maskedCacheFallbackColumns.l = 0
+  Protected maskedCacheDirectPosts.l = 0
+  Protected maskedCacheFallbackRuns.l = 0
+  Protected maskedCacheDataBytes.q = 0
+  Protected maskedCachePeakBytes.q = 0
+  Protected maskedCacheAllocCount.l = 0
+  Protected maskedProcessedRecords.l = 0
+  Protected maskedProcessedColumns.l = 0
+  Protected maskedSkippedConsumed.l = 0
+  Protected maskedEmptyColumns.l = 0
+  Protected maskedPosts.l = 0
+  Protected maskedPostRows.l = 0
+  Protected maskedWrites.l = 0
+  Protected maskedUniquePixels.l = 0
+  Protected maskedRepeatedWrites.l = 0
+  Protected maskedOutOfPostSamples.l = 0
+  Protected maskedClippedPosts.l = 0
+  Protected maskedClampedRows.l = 0
+  Protected maskedOffscreenRows.l = 0
+  Protected maskedBaseWall.l = 0
+  Protected maskedBaseRegular.l = 0
+  Protected maskedBaseSky.l = 0
+  Protected maskedBaseUncovered.l = 0
+  Protected maskedChangedBytes.l = 0
+  Protected maskedOutsideDiff.l = 0
+  Protected maskedMaskErrors.l = 0
+  Protected maskedBaseHash.q = 0
+  Protected maskedFinalHash.q = 0
+  Protected drawSegIndex.l
+  Protected drawSegRecord.DrawSegRecord
 
   ; Counters copied from the caller-owned plane/timeline frames before reset.
   Protected visplanes.l = 0
@@ -597,6 +840,26 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
       ProcedureReturn #False
     EndIf
     skyRequested = #True
+  EndIf
+  If *Masked <> 0
+    If MaskedRenderConfigIsValid(*Masked) = #False
+      PlaneRenderSetError("PlaneRenderFrame: supplied masked config is not ready: " + MaskedDrawLastError())
+      ProcedureReturn #False
+    EndIf
+    maskedRequested = Bool(*Masked\Enabled <> 0)
+    testFailureStage = *Masked\TestFailureStage
+    If testFailureStage < 0 Or testFailureStage > 2
+      PlaneRenderSetError("PlaneRenderFrame: masked test-failure stage is outside 0..2.")
+      ProcedureReturn #False
+    EndIf
+    If *Masked\Probe <> 0
+      If MaskedRenderProbeIsValid(*Masked\Probe) = #False
+        PlaneRenderSetError("PlaneRenderFrame: supplied masked probe is not initialized.")
+        ProcedureReturn #False
+      EndIf
+      probeRequested = Bool(maskedRequested)
+      *probe = *Masked\Probe
+    EndIf
   EndIf
 
   If WallViewGet(*View, @cameraX, @cameraY, @cameraHeading, @cameraViewZ) = #False
@@ -785,6 +1048,43 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     EndIf
   Next
 
+  ; M4-03: build only referenced masked post sources and the owned drawseg
+  ; openings/records after all numeric plans are known, before any pixel loop.
+  If maskedRequested
+    maskedCacheStarted = #True
+    If MaskedTextureCacheBuild(*Level, *Textures, *Result\Plans,
+                               *Result\TexturePlans, spanCount, @maskedCache) = #False
+      failureText = "PlaneRenderFrame masked texture cache build failed: " +
+                    MaskedTextureCacheLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    drawSegStarted = #True
+    If DrawSegFramePrepare(@drawSegs, *Result\Plans, *Result\TexturePlans,
+                           spanCount, cameraViewZ, @maskedCache) = #False
+      failureText = "PlaneRenderFrame drawseg preparation failed: " + DrawSegsLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If MaskedTextureCacheGetStats(@maskedCache, @maskedCacheCount, 0, 0,
+                                  @maskedCacheDirectTextures,
+                                  @maskedCacheFallbackTextures,
+                                  @maskedCacheDirectColumns,
+                                  @maskedCacheFallbackColumns,
+                                  @maskedCacheDirectPosts,
+                                  @maskedCacheFallbackRuns, 0, 0,
+                                  @maskedCacheDataBytes,
+                                  @maskedCachePeakBytes,
+                                  @maskedCacheAllocCount) = #False
+      failureText = "PlaneRenderFrame masked cache statistics read failed: " +
+                    MaskedTextureCacheLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If MaskedDrawTallyReset(@maskedTally) = #False
+      failureText = "PlaneRenderFrame masked tally initialization failed: " + MaskedDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    maskedTallyStarted = #True
+  EndIf
+
   ; Owned per-frame vertical clip arrays, exactly -1/200 initialization.
   wallClipStarted = #True
   If WallVerticalClipBegin(@clip) = #False
@@ -842,6 +1142,18 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     skyContext\SkyCoverage = skyCoverageMemory
     skyContext\PlaneCoverage = planeCoverageMemory
     skyContext\Tally = @skyTally
+  ElseIf maskedRequested
+    ; Masked overlay classification needs the base regular-plane mask even when
+    ; no sky band is drawn; this allocation is opt-in and absent in legacy modes.
+    planeCoverageMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    If planeCoverageMemory = 0
+      failureText = "PlaneRenderFrame: out of memory for the masked-mode plane coverage mask."
+      Goto PlaneRenderFailure
+    EndIf
+    FillMemory(planeCoverageMemory, Int(#PLANERENDER_CoverageBytes), 0)
+    skyMaskAllocCount = 1
+    skyMaskBytes = Int(#PLANERENDER_CoverageBytes)
+    planeCoverageForMasked = #True
   EndIf
 
   ; Chronological textured wall pass into the private frame: no sort/dedupe/BSP
@@ -849,11 +1161,35 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   For segmentCount = 0 To spanCount - 1
     *plan = *Result\Plans + segmentCount * SizeOf(WallSpanPlan)
     *texturePlan = *Result\TexturePlans + segmentCount * SizeOf(WallTextureSpanPlan)
-    If TexturedWallDrawSpan(@frame, *plan, *texturePlan, @cache, *Projection,
-                            @table, *Colormap, @clip, @wallTally, *coverage) = #False
-      failureText = "PlaneRenderFrame span " + Str(segmentCount) +
-                    " textured wall drawing failed: " + TexturedWallDrawLastError()
-      Goto PlaneRenderFailure
+    If maskedRequested
+      If DrawSegCaptureBegin(@drawSegs, segmentCount, *plan, *texturePlan) = #False
+        failureText = "PlaneRenderFrame span " + Str(segmentCount) +
+                      " drawseg capture begin failed: " + DrawSegsLastError()
+        Goto PlaneRenderFailure
+      EndIf
+    EndIf
+    If maskedRequested
+      If TexturedWallDrawSpan(@frame, *plan, *texturePlan, @cache, *Projection,
+                              @table, *Colormap, @clip, @wallTally, *coverage,
+                              @drawSegs, segmentCount) = #False
+        failureText = "PlaneRenderFrame span " + Str(segmentCount) +
+                      " textured wall drawing failed: " + TexturedWallDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+    Else
+      If TexturedWallDrawSpan(@frame, *plan, *texturePlan, @cache, *Projection,
+                              @table, *Colormap, @clip, @wallTally, *coverage) = #False
+        failureText = "PlaneRenderFrame span " + Str(segmentCount) +
+                      " textured wall drawing failed: " + TexturedWallDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+    EndIf
+    If maskedRequested
+      If DrawSegCaptureFinalize(@drawSegs, segmentCount, @clip) = #False
+        failureText = "PlaneRenderFrame span " + Str(segmentCount) +
+                      " drawseg capture finalize failed: " + DrawSegsLastError()
+        Goto PlaneRenderFailure
+      EndIf
     EndIf
   Next
   If wallTally\ProcessedSpans <> spanCount Or wallTally\ProcessedColumns < 0 Or
@@ -880,6 +1216,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   ; wall clip. Draw after the complete wall pass.
   If skyDrawEnabled
     *skyContextPtr = @skyContext
+  EndIf
+  If planeCoverageMemory <> 0
     *planeCoveragePtr = planeCoverageMemory
   EndIf
   If PlaneDrawPlanes(@planeFrame, @flatsCache, *Colormap, @zlight,
@@ -979,6 +1317,141 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     EndIf
   EndIf
 
+  ; M4-03 deferred masked middle overlay: only after walls, flats and sky. The
+  ; drawsegs are swept in reverse creation order (far to near for this pass),
+  ; with each record's own immutable clip snapshots. No sort/distance heuristic.
+  If maskedRequested
+    maskedEnabled = #True
+    If WallFrameHash64(@frame, @maskedBaseHash) = #False
+      failureText = "PlaneRenderFrame masked base hash failed: " + WallDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If probeRequested
+      If MaskedRenderProbeBegin(*probe, drawSegs\MaskedRecords,
+                                drawSegs\MaskedCells) = #False
+        failureText = "PlaneRenderFrame masked probe begin failed: " + MaskedDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      For drawSegIndex = 0 To drawSegs\Count - 1
+        If DrawSegFrameGetRecord(@drawSegs, drawSegIndex, @drawSegRecord) = #False
+          failureText = "PlaneRenderFrame masked probe record read failed: " + DrawSegsLastError()
+          Goto PlaneRenderFailure
+        EndIf
+        If drawSegRecord\Masked <> 0
+          If MaskedRenderProbeCapture(*probe, @drawSegs, drawSegIndex) = #False
+            failureText = "PlaneRenderFrame masked probe capture failed: " + MaskedDrawLastError()
+            Goto PlaneRenderFailure
+          EndIf
+        EndIf
+      Next
+      If *probe\RecordCount <> drawSegs\MaskedRecords
+        failureText = "PlaneRenderFrame masked probe record accounting disagrees."
+        Goto PlaneRenderFailure
+      EndIf
+      If MaskedRenderProbeSetHashes(*probe, maskedBaseHash, 0) = #False
+        failureText = "PlaneRenderFrame masked probe base hash failed: " + MaskedDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+    EndIf
+    baseCopyMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    overlayMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    If baseCopyMemory = 0 Or overlayMemory = 0
+      failureText = "PlaneRenderFrame: out of memory for masked base copy/overlay mask."
+      Goto PlaneRenderFailure
+    EndIf
+    *baseCopy = baseCopyMemory
+    *overlay = overlayMemory
+    overlayAllocCount = 2
+    CopyMemory(frame\Pixels, *baseCopy, Int(#PLANERENDER_CoverageBytes))
+    FillMemory(*overlay, Int(#PLANERENDER_CoverageBytes), 0)
+
+    If testFailureStage = 1
+      failureText = "PlaneRenderFrame test-only injected failure after the base wall/plane/sky pass."
+      Goto PlaneRenderFailure
+    EndIf
+
+    For drawSegIndex = drawSegs\Count - 1 To 0 Step -1
+      If DrawSegFrameGetRecord(@drawSegs, drawSegIndex, @drawSegRecord) = #False
+        failureText = "PlaneRenderFrame masked reverse sweep record read failed: " + DrawSegsLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      If drawSegRecord\Masked <> 0
+        If MaskedRenderSegRange(@drawSegs, drawSegIndex,
+                                drawSegRecord\FirstX, drawSegRecord\LastX,
+                                @frame, @maskedCache, @table, *Colormap,
+                                *overlay, @maskedTally) = #False
+          failureText = "PlaneRenderFrame masked reverse sweep failed: " + MaskedDrawLastError()
+          Goto PlaneRenderFailure
+        EndIf
+        If testFailureStage = 2
+          failureText = "PlaneRenderFrame test-only injected failure after the first masked overlay record."
+          Goto PlaneRenderFailure
+        EndIf
+      EndIf
+    Next
+
+    If MaskedDrawGetStats(@maskedTally, @maskedProcessedRecords,
+                          @maskedProcessedColumns, @maskedSkippedConsumed,
+                          @maskedEmptyColumns, @maskedPosts, @maskedPostRows,
+                          @maskedWrites, @maskedUniquePixels,
+                          @maskedRepeatedWrites, @maskedOutOfPostSamples,
+                          @maskedClippedPosts, @maskedClampedRows,
+                          @maskedOffscreenRows) = #False
+      failureText = "PlaneRenderFrame masked tally read failed: " + MaskedDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If DrawSegFrameGetStats(@drawSegs, @drawSegCount, 0,
+                            @drawSegMaskedRecords, @drawSegMaskedCells,
+                            @drawSegCaptured, @drawSegConsumed,
+                            @drawSegPending, @drawSegSilNone, @drawSegSilTop,
+                            @drawSegSilBottom, @drawSegSilBoth,
+                            @drawSegTopSnapshots, @drawSegBottomSnapshots,
+                            @drawSegConstantTop, @drawSegConstantBottom,
+                            @drawSegRecordBytes, @drawSegClipBytes,
+                            @drawSegPendingBytes, @drawSegTotalBytes, 0,
+                            @drawSegAllocCount) = #False
+      failureText = "PlaneRenderFrame drawseg statistics read failed: " + DrawSegsLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If drawSegCaptured <> drawSegMaskedCells Or
+       drawSegConsumed <> drawSegMaskedCells Or drawSegPending <> 0
+      failureText = "PlaneRenderFrame masked capture/consumption accounting disagrees."
+      Goto PlaneRenderFailure
+    EndIf
+    If maskedUniquePixels <> maskedTally\UniquePixels
+      failureText = "PlaneRenderFrame mask tally unique pixels disagree with overlay marks."
+      Goto PlaneRenderFailure
+    EndIf
+    If PlaneRenderMaskedOverlayAudit(@frame, *baseCopy, *overlay,
+                                     *coverage, *planeCoveragePtr,
+                                     skyCoverageMemory, @maskedUniquePixels,
+                                     @maskedBaseWall, @maskedBaseRegular,
+                                     @maskedBaseSky, @maskedBaseUncovered,
+                                     @maskedChangedBytes, @maskedOutsideDiff,
+                                     @maskedMaskErrors) = #False
+      failureText = "PlaneRenderFrame masked overlay audit failed: " + PlaneRenderLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If maskedOutsideDiff <> 0 Or maskedMaskErrors <> 0
+      failureText = "PlaneRenderFrame masked overlay changed bytes outside its coverage mask."
+      Goto PlaneRenderFailure
+    EndIf
+    If maskedUniquePixels <> maskedTally\UniquePixels
+      failureText = "PlaneRenderFrame overlay audit unique pixels disagree with the mask tally."
+      Goto PlaneRenderFailure
+    EndIf
+    If WallFrameHash64(@frame, @maskedFinalHash) = #False
+      failureText = "PlaneRenderFrame masked final hash failed: " + WallDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If probeRequested
+      If MaskedRenderProbeSetHashes(*probe, maskedBaseHash, maskedFinalHash) = #False
+        failureText = "PlaneRenderFrame masked probe final hash failed: " + MaskedDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+    EndIf
+  EndIf
+
   ; Authoritative hash exactly over the private frame's 64,000 palette bytes.
   If WallFrameHash64(@frame, @spanHash) = #False
     failureText = "PlaneRenderFrame frame hash failed: " + WallDrawLastError()
@@ -1011,7 +1484,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                     tableAllocCount + zlightAllocCount + frameAllocCount +
                     coverageAllocCount + planeFrameAllocCount + timelineAllocCount +
                     cacheAllocations + flatCacheAllocCount +
-                    skyCache\Allocations + skyMaskAllocCount
+                    skyCache\Allocations + skyMaskAllocCount +
+                    drawSegAllocCount + maskedCacheAllocCount + overlayAllocCount
   *Result\SpanCount = spanCount
   *Result\SegmentCount = planCount
   *Result\TexturePlanCount = spanCount
@@ -1103,6 +1577,9 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   *Result\BboxOccluded = bboxOccluded
   *Result\OcclusionSkips = occlusionSkips
   *Result\Hash = spanHash
+  If maskedRequested
+    *Result\MaskedFinalHash = spanHash
+  EndIf
   *Result\FrameWidth = #PLANERENDER_FrameWidth
   *Result\FrameHeight = #PLANERENDER_FrameHeight
   If skyRequested
@@ -1135,6 +1612,61 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
       *Result\SkyMaskAllocations = skyMaskAllocCount
     EndIf
   EndIf
+  *Result\MaskedEnabled = Bool(maskedEnabled)
+  If maskedRequested
+    *Result\DrawSegCount = drawSegCount
+    *Result\DrawSegMaskedRecords = drawSegMaskedRecords
+    *Result\DrawSegMaskedCells = drawSegMaskedCells
+    *Result\DrawSegCapturedColumns = drawSegCaptured
+    *Result\DrawSegConsumedColumns = drawSegConsumed
+    *Result\DrawSegPendingColumns = drawSegPending
+    *Result\DrawSegSilNone = drawSegSilNone
+    *Result\DrawSegSilTop = drawSegSilTop
+    *Result\DrawSegSilBottom = drawSegSilBottom
+    *Result\DrawSegSilBoth = drawSegSilBoth
+    *Result\DrawSegTopSnapshots = drawSegTopSnapshots
+    *Result\DrawSegBottomSnapshots = drawSegBottomSnapshots
+    *Result\DrawSegConstantTop = drawSegConstantTop
+    *Result\DrawSegConstantBottom = drawSegConstantBottom
+    *Result\DrawSegRecordBytes = drawSegRecordBytes
+    *Result\DrawSegClipBytes = drawSegClipBytes
+    *Result\DrawSegPendingBytes = drawSegPendingBytes
+    *Result\DrawSegTotalBytes = drawSegTotalBytes
+    *Result\DrawSegAllocations = drawSegAllocCount
+    *Result\MaskedCacheCount = maskedCacheCount
+    *Result\MaskedCacheDirectTextures = maskedCacheDirectTextures
+    *Result\MaskedCacheFallbackTextures = maskedCacheFallbackTextures
+    *Result\MaskedCacheDirectColumns = maskedCacheDirectColumns
+    *Result\MaskedCacheFallbackColumns = maskedCacheFallbackColumns
+    *Result\MaskedCacheDirectPosts = maskedCacheDirectPosts
+    *Result\MaskedCacheFallbackRuns = maskedCacheFallbackRuns
+    *Result\MaskedCacheDataBytes = maskedCacheDataBytes
+    *Result\MaskedCachePeakBytes = maskedCachePeakBytes
+    *Result\MaskedCacheAllocations = maskedCacheAllocCount
+    *Result\MaskedProcessedRecords = maskedProcessedRecords
+    *Result\MaskedProcessedColumns = maskedProcessedColumns
+    *Result\MaskedSkippedConsumed = maskedSkippedConsumed
+    *Result\MaskedEmptyColumns = maskedEmptyColumns
+    *Result\MaskedPosts = maskedPosts
+    *Result\MaskedPostRows = maskedPostRows
+    *Result\MaskedWrites = maskedWrites
+    *Result\MaskedUniquePixels = maskedUniquePixels
+    *Result\MaskedRepeatedWrites = maskedRepeatedWrites
+    *Result\MaskedOutOfPostSamples = maskedOutOfPostSamples
+    *Result\MaskedClippedPosts = maskedClippedPosts
+    *Result\MaskedClampedRows = maskedClampedRows
+    *Result\MaskedOffscreenRows = maskedOffscreenRows
+    *Result\MaskedBaseWall = maskedBaseWall
+    *Result\MaskedBaseRegular = maskedBaseRegular
+    *Result\MaskedBaseSky = maskedBaseSky
+    *Result\MaskedBaseUncovered = maskedBaseUncovered
+    *Result\MaskedChangedBytes = maskedChangedBytes
+    *Result\MaskedOutsideOverlayDiff = maskedOutsideDiff
+    *Result\MaskedOverlayBytes = Int(#PLANERENDER_CoverageBytes)
+    *Result\MaskedBaseCopyBytes = Int(#PLANERENDER_CoverageBytes)
+    *Result\MaskedBaseHash = maskedBaseHash
+    *Result\MaskedOverlayAllocations = overlayAllocCount
+  EndIf
   *Result\Ready = 1
 
   ; Release local owning objects after publication; caller plane/timeline and
@@ -1142,6 +1674,16 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   If *coverage <> 0
     FreeMemory(*coverage)
     *coverage = 0
+  EndIf
+  If baseCopyMemory <> 0
+    FreeMemory(baseCopyMemory)
+    baseCopyMemory = 0
+    *baseCopy = 0
+  EndIf
+  If overlayMemory <> 0
+    FreeMemory(overlayMemory)
+    overlayMemory = 0
+    *overlay = 0
   EndIf
   If skyCoverageMemory <> 0
     FreeMemory(skyCoverageMemory)
@@ -1159,6 +1701,12 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   PlaneZLightTableReset(@zlight)
   WallTextureCacheReset(@cache)
   PlaneFlatCacheReset(@flatsCache)
+  If maskedCacheStarted
+    MaskedTextureCacheReset(@maskedCache)
+  EndIf
+  If drawSegStarted
+    DrawSegFrameReset(@drawSegs)
+  EndIf
   PlaneFrameReset(@planeFrame)
   PlaneTimelineReset(@timeline)
   WallVisibilityReset(@visibility)
@@ -1168,6 +1716,12 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   PlaneRenderFailure:
   If coverageMemory <> 0
     FreeMemory(coverageMemory)
+  EndIf
+  If baseCopyMemory <> 0
+    FreeMemory(baseCopyMemory)
+  EndIf
+  If overlayMemory <> 0
+    FreeMemory(overlayMemory)
   EndIf
   If skyCoverageMemory <> 0
     FreeMemory(skyCoverageMemory)
@@ -1197,6 +1751,12 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   EndIf
   If flatCacheStarted
     PlaneFlatCacheReset(@flatsCache)
+  EndIf
+  If maskedCacheStarted
+    MaskedTextureCacheReset(@maskedCache)
+  EndIf
+  If drawSegStarted
+    DrawSegFrameReset(@drawSegs)
   EndIf
   If visibilityStarted
     WallVisibilityReset(@visibility)
@@ -1750,6 +2310,233 @@ Procedure.i PlaneRenderGetTexturePlan(*Result.PlaneRenderResult, PlanIndex.l,
   EndIf
   CopyMemory(*Result\TexturePlans + Int(PlanIndex) * SizeOf(WallTextureSpanPlan), *Out,
              Int(SizeOf(WallTextureSpanPlan)))
+  gPlaneRenderMain_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+; M4-03 masked overlay statistics. Numeric copies only; no drawseg/cache pointer
+; or raw WAD payload is published.
+Procedure.i PlaneRenderGetMaskedStats(*Result.PlaneRenderResult,
+                                      *MaskedEnabled.Long,
+                                      *DrawSegCount.Long,
+                                      *DrawSegMaskedRecords.Long,
+                                      *DrawSegMaskedCells.Long,
+                                      *DrawSegCapturedColumns.Long,
+                                      *DrawSegConsumedColumns.Long,
+                                      *DrawSegPendingColumns.Long,
+                                      *DrawSegSilNone.Long,
+                                      *DrawSegSilTop.Long,
+                                      *DrawSegSilBottom.Long,
+                                      *DrawSegSilBoth.Long,
+                                      *DrawSegTopSnapshots.Long,
+                                      *DrawSegBottomSnapshots.Long,
+                                      *DrawSegConstantTop.Long,
+                                      *DrawSegConstantBottom.Long,
+                                      *DrawSegRecordBytes.Quad,
+                                      *DrawSegClipBytes.Quad,
+                                      *DrawSegPendingBytes.Quad,
+                                      *DrawSegTotalBytes.Quad,
+                                      *DrawSegAllocations.Long,
+                                      *MaskedCacheCount.Long,
+                                      *MaskedCacheDirectTextures.Long,
+                                      *MaskedCacheFallbackTextures.Long,
+                                      *MaskedCacheDirectColumns.Long,
+                                      *MaskedCacheFallbackColumns.Long,
+                                      *MaskedCacheDirectPosts.Long,
+                                      *MaskedCacheFallbackRuns.Long,
+                                      *MaskedCacheDataBytes.Quad,
+                                      *MaskedCachePeakBytes.Quad,
+                                      *MaskedCacheAllocations.Long,
+                                      *MaskedProcessedRecords.Long,
+                                      *MaskedProcessedColumns.Long,
+                                      *MaskedSkippedConsumed.Long,
+                                      *MaskedEmptyColumns.Long,
+                                      *MaskedPosts.Long,
+                                      *MaskedPostRows.Long,
+                                      *MaskedWrites.Long,
+                                      *MaskedUniquePixels.Long,
+                                      *MaskedRepeatedWrites.Long,
+                                      *MaskedOutOfPostSamples.Long,
+                                      *MaskedClippedPosts.Long,
+                                      *MaskedClampedRows.Long,
+                                      *MaskedOffscreenRows.Long,
+                                      *MaskedBaseWall.Long,
+                                      *MaskedBaseRegular.Long,
+                                      *MaskedBaseSky.Long,
+                                      *MaskedBaseUncovered.Long,
+                                      *MaskedChangedBytes.Long,
+                                      *MaskedOutsideOverlayDiff.Long,
+                                      *MaskedOverlayBytes.Quad,
+                                      *MaskedBaseCopyBytes.Quad,
+                                      *MaskedBaseHash.Quad,
+                                      *MaskedFinalHash.Quad,
+                                      *MaskedOverlayAllocations.Long)
+  If PlaneRenderResultIsValid(*Result) = #False
+    PlaneRenderSetError("Plane render masked statistics: result is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *MaskedEnabled <> 0
+    PokeL(*MaskedEnabled, *Result\MaskedEnabled)
+  EndIf
+  If *DrawSegCount <> 0
+    PokeL(*DrawSegCount, *Result\DrawSegCount)
+  EndIf
+  If *DrawSegMaskedRecords <> 0
+    PokeL(*DrawSegMaskedRecords, *Result\DrawSegMaskedRecords)
+  EndIf
+  If *DrawSegMaskedCells <> 0
+    PokeL(*DrawSegMaskedCells, *Result\DrawSegMaskedCells)
+  EndIf
+  If *DrawSegCapturedColumns <> 0
+    PokeL(*DrawSegCapturedColumns, *Result\DrawSegCapturedColumns)
+  EndIf
+  If *DrawSegConsumedColumns <> 0
+    PokeL(*DrawSegConsumedColumns, *Result\DrawSegConsumedColumns)
+  EndIf
+  If *DrawSegPendingColumns <> 0
+    PokeL(*DrawSegPendingColumns, *Result\DrawSegPendingColumns)
+  EndIf
+  If *DrawSegSilNone <> 0
+    PokeL(*DrawSegSilNone, *Result\DrawSegSilNone)
+  EndIf
+  If *DrawSegSilTop <> 0
+    PokeL(*DrawSegSilTop, *Result\DrawSegSilTop)
+  EndIf
+  If *DrawSegSilBottom <> 0
+    PokeL(*DrawSegSilBottom, *Result\DrawSegSilBottom)
+  EndIf
+  If *DrawSegSilBoth <> 0
+    PokeL(*DrawSegSilBoth, *Result\DrawSegSilBoth)
+  EndIf
+  If *DrawSegTopSnapshots <> 0
+    PokeL(*DrawSegTopSnapshots, *Result\DrawSegTopSnapshots)
+  EndIf
+  If *DrawSegBottomSnapshots <> 0
+    PokeL(*DrawSegBottomSnapshots, *Result\DrawSegBottomSnapshots)
+  EndIf
+  If *DrawSegConstantTop <> 0
+    PokeL(*DrawSegConstantTop, *Result\DrawSegConstantTop)
+  EndIf
+  If *DrawSegConstantBottom <> 0
+    PokeL(*DrawSegConstantBottom, *Result\DrawSegConstantBottom)
+  EndIf
+  If *DrawSegRecordBytes <> 0
+    PokeQ(*DrawSegRecordBytes, *Result\DrawSegRecordBytes)
+  EndIf
+  If *DrawSegClipBytes <> 0
+    PokeQ(*DrawSegClipBytes, *Result\DrawSegClipBytes)
+  EndIf
+  If *DrawSegPendingBytes <> 0
+    PokeQ(*DrawSegPendingBytes, *Result\DrawSegPendingBytes)
+  EndIf
+  If *DrawSegTotalBytes <> 0
+    PokeQ(*DrawSegTotalBytes, *Result\DrawSegTotalBytes)
+  EndIf
+  If *DrawSegAllocations <> 0
+    PokeL(*DrawSegAllocations, *Result\DrawSegAllocations)
+  EndIf
+  If *MaskedCacheCount <> 0
+    PokeL(*MaskedCacheCount, *Result\MaskedCacheCount)
+  EndIf
+  If *MaskedCacheDirectTextures <> 0
+    PokeL(*MaskedCacheDirectTextures, *Result\MaskedCacheDirectTextures)
+  EndIf
+  If *MaskedCacheFallbackTextures <> 0
+    PokeL(*MaskedCacheFallbackTextures, *Result\MaskedCacheFallbackTextures)
+  EndIf
+  If *MaskedCacheDirectColumns <> 0
+    PokeL(*MaskedCacheDirectColumns, *Result\MaskedCacheDirectColumns)
+  EndIf
+  If *MaskedCacheFallbackColumns <> 0
+    PokeL(*MaskedCacheFallbackColumns, *Result\MaskedCacheFallbackColumns)
+  EndIf
+  If *MaskedCacheDirectPosts <> 0
+    PokeL(*MaskedCacheDirectPosts, *Result\MaskedCacheDirectPosts)
+  EndIf
+  If *MaskedCacheFallbackRuns <> 0
+    PokeL(*MaskedCacheFallbackRuns, *Result\MaskedCacheFallbackRuns)
+  EndIf
+  If *MaskedCacheDataBytes <> 0
+    PokeQ(*MaskedCacheDataBytes, *Result\MaskedCacheDataBytes)
+  EndIf
+  If *MaskedCachePeakBytes <> 0
+    PokeQ(*MaskedCachePeakBytes, *Result\MaskedCachePeakBytes)
+  EndIf
+  If *MaskedCacheAllocations <> 0
+    PokeL(*MaskedCacheAllocations, *Result\MaskedCacheAllocations)
+  EndIf
+  If *MaskedProcessedRecords <> 0
+    PokeL(*MaskedProcessedRecords, *Result\MaskedProcessedRecords)
+  EndIf
+  If *MaskedProcessedColumns <> 0
+    PokeL(*MaskedProcessedColumns, *Result\MaskedProcessedColumns)
+  EndIf
+  If *MaskedSkippedConsumed <> 0
+    PokeL(*MaskedSkippedConsumed, *Result\MaskedSkippedConsumed)
+  EndIf
+  If *MaskedEmptyColumns <> 0
+    PokeL(*MaskedEmptyColumns, *Result\MaskedEmptyColumns)
+  EndIf
+  If *MaskedPosts <> 0
+    PokeL(*MaskedPosts, *Result\MaskedPosts)
+  EndIf
+  If *MaskedPostRows <> 0
+    PokeL(*MaskedPostRows, *Result\MaskedPostRows)
+  EndIf
+  If *MaskedWrites <> 0
+    PokeL(*MaskedWrites, *Result\MaskedWrites)
+  EndIf
+  If *MaskedUniquePixels <> 0
+    PokeL(*MaskedUniquePixels, *Result\MaskedUniquePixels)
+  EndIf
+  If *MaskedRepeatedWrites <> 0
+    PokeL(*MaskedRepeatedWrites, *Result\MaskedRepeatedWrites)
+  EndIf
+  If *MaskedOutOfPostSamples <> 0
+    PokeL(*MaskedOutOfPostSamples, *Result\MaskedOutOfPostSamples)
+  EndIf
+  If *MaskedClippedPosts <> 0
+    PokeL(*MaskedClippedPosts, *Result\MaskedClippedPosts)
+  EndIf
+  If *MaskedClampedRows <> 0
+    PokeL(*MaskedClampedRows, *Result\MaskedClampedRows)
+  EndIf
+  If *MaskedOffscreenRows <> 0
+    PokeL(*MaskedOffscreenRows, *Result\MaskedOffscreenRows)
+  EndIf
+  If *MaskedBaseWall <> 0
+    PokeL(*MaskedBaseWall, *Result\MaskedBaseWall)
+  EndIf
+  If *MaskedBaseRegular <> 0
+    PokeL(*MaskedBaseRegular, *Result\MaskedBaseRegular)
+  EndIf
+  If *MaskedBaseSky <> 0
+    PokeL(*MaskedBaseSky, *Result\MaskedBaseSky)
+  EndIf
+  If *MaskedBaseUncovered <> 0
+    PokeL(*MaskedBaseUncovered, *Result\MaskedBaseUncovered)
+  EndIf
+  If *MaskedChangedBytes <> 0
+    PokeL(*MaskedChangedBytes, *Result\MaskedChangedBytes)
+  EndIf
+  If *MaskedOutsideOverlayDiff <> 0
+    PokeL(*MaskedOutsideOverlayDiff, *Result\MaskedOutsideOverlayDiff)
+  EndIf
+  If *MaskedOverlayBytes <> 0
+    PokeQ(*MaskedOverlayBytes, *Result\MaskedOverlayBytes)
+  EndIf
+  If *MaskedBaseCopyBytes <> 0
+    PokeQ(*MaskedBaseCopyBytes, *Result\MaskedBaseCopyBytes)
+  EndIf
+  If *MaskedBaseHash <> 0
+    PokeQ(*MaskedBaseHash, *Result\MaskedBaseHash)
+  EndIf
+  If *MaskedFinalHash <> 0
+    PokeQ(*MaskedFinalHash, *Result\MaskedFinalHash)
+  EndIf
+  If *MaskedOverlayAllocations <> 0
+    PokeL(*MaskedOverlayAllocations, *Result\MaskedOverlayAllocations)
+  EndIf
   gPlaneRenderMain_LastError = ""
   ProcedureReturn #True
 EndProcedure

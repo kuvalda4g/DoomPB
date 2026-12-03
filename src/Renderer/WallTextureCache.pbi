@@ -867,6 +867,12 @@ Structure WallTextureSpanPlan
   CenterAngle.q
   LightNum.l
   MaskedMid.l
+  MaskedCacheSlot.l
+  MaskedTextureMid.l
+  MaskedWidth.l
+  MaskedHeight.l
+  MaskedWidthMask.l
+  MaskedShortHeight.l
   HasPaintedTier.l
   SegmentTextured.l
 EndStructure
@@ -894,6 +900,7 @@ Procedure.i WallTextureSpanPlanReset(*Plan.WallTextureSpanPlan)
   *Plan\TopTextureIndex = #WALLTEXSPAN_NoTexture
   *Plan\BottomTextureIndex = #WALLTEXSPAN_NoTexture
   *Plan\MaskedMidIndex = #WALLTEXSPAN_NoTexture
+  *Plan\MaskedCacheSlot = #WALLTEXSPAN_NoCacheSlot
   *Plan\MidCacheSlot = #WALLTEXSPAN_NoCacheSlot
   *Plan\TopCacheSlot = #WALLTEXSPAN_NoCacheSlot
   *Plan\BottomCacheSlot = #WALLTEXSPAN_NoCacheSlot
@@ -1182,8 +1189,10 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
     bottomHeight = entryHeight
   EndIf
 
-  ; Two-sided masked middle: detect the original nonzero numeric condition, but
-  ; never compose/paint it in M3-06. Its index is diagnostic metadata only.
+  ; Two-sided masked middle: detect the original nonzero numeric condition and
+  ; prepare its exact pegging/material metadata. The actual post cache is built
+  ; separately (MaskedTextureCache) because composite masked columns are not a
+  ; valid wall-cache opaque image; no pixels are composed in this module.
   If *Plan\TwoSided <> 0
     If WallTextureResolvedFieldChecked(*Level, *Textures, planSidedef, 2,
                                        @maskedPresent, @maskedIndex) = #False
@@ -1193,6 +1202,36 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
     *TexturePlan\MaskedMidIndex = maskedIndex
     If maskedPresent <> 0
       *TexturePlan\MaskedMid = 1
+      If TextureCatalogGetProperties(*Textures, Int(maskedIndex), @catalogWidth,
+                                     @catalogHeight, 0, 0, @patchCount, 0) = #False
+        failureText = "Wall texture span cannot read masked middle texture properties: " + TextureDefsLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+      If catalogWidth <= 0 Or catalogWidth > #WALLTEX_MaxTextureDimension Or
+         catalogHeight <= 0 Or catalogHeight > #WALLTEX_MaxTextureDimension
+        failureText = "Wall texture span masked middle texture dimensions are invalid."
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+      If WallTextureWidthMaskChecked(catalogWidth, @recomputedMask) = #False
+        failureText = "Wall texture span masked middle width-mask generation failed: " + WallTextureMappingLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+      If WallTextureHeightFixedChecked(catalogHeight, @fixedHeight) = #False
+        failureText = "Wall texture span masked middle height conversion failed: " + WallTextureMappingLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+      If WallTextureMidMaskedChecked(*Plan\FrontFloorFixed, *Plan\BackFloorFixed,
+                                     *Plan\FrontCeilingFixed, *Plan\BackCeilingFixed,
+                                     ViewZFixed, fixedHeight, rowOffset, lineFlags,
+                                     @textureMid) = #False
+        failureText = "Wall texture span masked middle pegging failed: " + WallTextureMappingLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+      *TexturePlan\MaskedTextureMid = textureMid
+      *TexturePlan\MaskedWidth = catalogWidth
+      *TexturePlan\MaskedHeight = catalogHeight
+      *TexturePlan\MaskedWidthMask = recomputedMask
+      *TexturePlan\MaskedShortHeight = Bool(catalogHeight < #WALLTEX_ExactSourceRows)
     EndIf
   EndIf
 
