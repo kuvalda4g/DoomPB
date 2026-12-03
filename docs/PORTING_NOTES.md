@@ -2665,6 +2665,128 @@ Verification evidence (Windows x64, PureBasic 6.41):
   external library/API was introduced, and uncertain PureBasic 6.41 constructs
   were adjudicated with the installed compiler and official help.
 
+## M4-04 - static sprite rendering and occlusion (partial M4)
+
+Pinned upstream `a77dfb96cb91780ca334d0d4cfd86957558007e0`; consulted
+`r_things.c`, `r_defs.h`, `r_bsp.c`, `r_main.c`, `r_draw.c`, `r_segs.c`,
+`p_mobj.c`, `p_maputl.c`, `p_setup.c`, `info.c`, `info.h`, `p_mobj.h`,
+`p_pspr.h`, `m_fixed.c` and `tables.c`.
+
+- `scripts/gen_thing_visual_defs.py` parses pinned info metadata without `eval`
+  and emits 118 map-placeable rows (SHA256
+  `62ed7b968f7ea6085f27f42e579ce02e39320ecb44ed1d1a9081786f400a4829`).
+  Doomed-number lookup is source first-match; spawnstate/sprite/frame,
+  FF_FULLBRIGHT, MF_SPAWNCEILING/NOSECTOR/SHADOW/TRANSLATION and fixed height are
+  retained per row.
+- Static policy: single-player Ultra-Violence (skill bit 4), multiplayer bit 16
+  filtered, types 1..4/11 are starts, nonpositive types rejected, Doom II
+  commercial-only types explicitly rejected, unknown eligible types are fatal.
+  MF_NOSECTOR objects are admitted but never enter sector render lists.
+  Subsector/sector resolution is a bounded `R_PointInSubsector`; floor Z is
+  `floorheight`, ceiling spawn Z is `ceilingheight - mobjinfo.height`.
+  Heading is `wrap32(ANG45 * C-trunc(angle/45))`.
+- P_SetThingPosition head insertion means sector lists are traversed in reverse
+  THINGS order. Sector visits come from the actual `WallPlaneTimeline` stream;
+  sectors are deduplicated, including zero-wallspan visits.
+- `R_ProjectSprite` keeps MINZ strict rejection, strict side cull, signed PATCH
+  left/top offsets, width/height-derived x1/x2, rotation expression
+  `(ang-thing.angle+9*(ANG45/2))>>29`, and the secondary flip slot. Sprite
+  inverse scale is `FixedDiv(FRACUNIT,xscale)`, deliberately not wall inverse
+  scale. Visible records are stable ascending-scale (far-to-near) with ties
+  preserving projection order.
+- Raw PATCH cache preserves original posts, ordering, zero-length posts and
+  0xFF terminators. Column sampling has no width mask; an out-of-width texture
+  column is a fatal diagnostic. Transparency is absent-post only; indices 0/255
+  are opaque.
+- `R_DrawSprite` uses independent top/bottom assigned bits rather than the C -2
+  sentinel, because M4-03a admits logical clip row -2. First-writer reverse
+  drawseg assignment is preserved. Missing active silhouette halves fail rather
+  than being synthesized.
+- Masked interleaving follows `R_DrawMasked`: sorted sprites first, immediate
+  partial masked ranges behind sprites, then the remaining pending columns in
+  reverse drawseg order. M4-03 pending consumption is reused; captured equals
+  consumed and pending is zero. No z-buffer or global coverage skip exists.
+- Lighting: sector row `clamp(lightlevel>>4,0,15)` with extralight 0; scale index
+  `clamp(xscale>>12,0,47)`; FF_FULLBRIGHT selects COLORMAP map 0. MF_SHADOW takes
+  precedence and uses the exact 50-entry `r_draw.c` offset table. Offsets are
+  vertical ±320 rows, not horizontal. `fuzzpos` resets to 0 per static frame
+  (documented preview divergence from the runtime global).
+- Known deviations: sprite mode requires sky+masked; no PSprites, animation,
+  translation tables, dynamic powers, gameplay, AI or collision. Synthetic
+  scenes are test-only. Real owner hashes remain **NOT LOCKED** absent an
+  independent same-camera original-C comparison. The legacy masked probe is not
+  valid in sprite mode (rejected explicitly).
+- Preserved M4-03a limitation: the closed-door plane-over-wall allowance is
+  type-based (coverage codes 2/3) and does **not** universally prove that the
+  plane and wall were produced by the same BSP/seg producer. The allowance is
+  unchanged and not broadened; every other overlap remains fatal.
+
+Verification evidence (Windows x64, PureBasic 6.41):
+
+- SP01-SP64 64/145/0; SPI01-SPI04 4/43/0 with exact synthetic frames
+  `DAA9296C4BC9900D`, `453E02792BD3AB25`, `B12F48BBCE2F7CF5`; SPI04 proves
+  A-B-A lifecycle and transactional rollback at stages 1/2/4 (PlaneRenderFrame)
+  and 3/5 (manual interleaved draw injection).
+- SPR-I01-I05 5/231/0. E1M1 h0 `4DCEF7D4D43FA6D9`, E1M2 h0
+  `C2EF9C98943B64AD`, E4M1 h0 `806703D9CC065C13`, E1M6 h0
+  `D21BA719161143E1`, E1M6 default `CF4F8F77CE53618C`, E1M5 `$20000000`
+  fuzz `A63D05744278A0F5`. The independent raw audit parses raw THINGS, the
+  source-derived spawn state, raw `S_START` rotation/flip lumps, signed PATCH
+  headers/posts and raw COLORMAP bytes, and recomputes camera projection from
+  `viewx/viewy/viewz/viewangle`, `projection`, `centerx` and the raw thing
+  coordinates. It checked 36 projections (E4M1 `$C0000000` 16, E1M1 `$60000000`
+  17, E1M6 0 3) with five assertions each (scale, x1/x2, clip range, texturemid,
+  rotation/flip/lump), and classified opaque 1,186, transparent PATCH holes 4,739,
+  wall/drawseg-occluded 5,521, normal lighting 1,099, fullbright 87 and flipped 4
+  texels. Example: E1M1 `$60000000` thing 102 type 9 `SPOS` rot 6/flip 1
+  (`SPOSA4A6`), scale 14,039, x1..x2 68..76, texturemid 458,744; col 40 post 38
+  row 162 src 32 COLORMAP[27] expected/actual 2/2; col 21 post 0 row 130 src 5
+  expected/actual 8/8. E4M1 masked records 0 with 79 clipped posts separates wall
+  clipping from PATCH holes; E1M6 has masked records 1 and 250 occluded texels.
+- Spectre fuzz E1M5 `$20000000`: camera `-14,680,064,-40,894,464,2,686,976`,
+  heading `$20000000`, 14 visible records, 2 Spectres, 11 fuzz writes, hash
+  `A63D05744278A0F5`. Ordered writes start `(45,100,phase 0,+320,nb 7,map6 7)`,
+  `(45,103,phase 1,-320,nb 6,map6 6)`, `(45,104,phase 2,+320,nb 5,map6 6)`,
+  `(46,100,phase 3,-320,nb 6,map6 6)`; phase, ordered neighbour bytes and raw
+  COLORMAP[6] all match an independent replay, and a repeat frame restarts at
+  phase 0. The replay differs from the final frame only at 179 non-fuzz pixels
+  written by other sprite/masked columns.
+- E1M6 interleaving: heading 0 has 1 partial call/4 pending columns, 14 final
+  columns, 4 skipped consumed columns, union 726, intersection 0, outside 0,
+  changed 700; default (`$40000000`) has 1/10, 81 final, 10 skipped, union 2,758,
+  intersection 0, outside 0, changed 2,715. All 13 sweep interleaving scenarios
+  report `interleave_zero_columns=0`, i.e. real pending-column consumption.
+- Full `PlaneRenderFrame` rollback on E1M6: injected stages 3 (after a partial
+  masked draw) and 5 (after the final masked sweep) leave all 64,000 target bytes
+  unchanged, `Result.Ready=0`, the probe/trace unpublished, all private sprite/
+  masked/frame resources reset, and a following normal render reproduces the
+  golden hash. Zero-visible E1M1 `$A0000000` sprite output equals the legacy
+  `--show-masked` frame byte-for-byte.
+- Separate sprite-enabled sweep: 288/288 unique scenarios, 36 cases/294
+  assertions, 172 sprite, 42 fullbright, 4 fuzz, 15 masked, 13 interleaving,
+  116 zero-visible and 2 clamp scenarios (sprite 2 samples at E3M6 `$40000000`;
+  masked 40 samples at E1M6 default); maxima observed 439 objects, 74 visible,
+  31 selected patches, 2,197 posts, 4,488 writes/union, 200 masked cells,
+  158,237 work bytes, 107 allocations. These are observations, not caps.
+- Aggregate executable results 1,002/7,601/0 without IWAD and 1,096/9,699/0 with
+  it; `scripts/test.ps1` 329/329 and 455/455. Existing 288-scenario M4-03a sweep
+  remains unchanged and passing. Owner IWAD size/MD5 unchanged. Real Windows
+  `--show-sprites` GUI previews E1M1/E1M2/E4M1/E1M6/E1M5 opened at 960x600,
+  were captured to ignored build PNGs, and closed with exit 0; GUI client RGB
+  comparison and Linux x64 runtime remain NOT RUN.
+- Provenance SHA256 (both generators and generated files regenerate
+  byte-identically): `gen_thing_visual_defs.py`
+  `E528286402A308DD456A87ACF072C6B2AFDD273C48346C5B98E9301C17C711EF`;
+  `ThingVisualDefsData.pbi`
+  `62ED7B968F7EA6085F27F42E579CE02E39320ECB44ED1D1A9081786F400A4829`;
+  `gen_sprite_golden.py`
+  `A6D2445305F9BCEE7BBDCF8772AE126979006BF5CA65705F095620551C209612`;
+  `m4_sprite_golden.pbi`
+  `1CEB47CA10E267392F6E15A80B68872B78CC43494D94DDC861AD8762326C9C12`.
+- Documentation lookup: Context7 **NO MATCH** for PureBasic 6.41; official
+  PureBasic 6.41 documentation, installed compiler probes, and the pinned C
+  sources were used. No owner WAD or private data was sent externally.
+
 ## Handling of game data
 
 No commercial IWAD/PWAD content, extracted graphics, sounds or music is stored in

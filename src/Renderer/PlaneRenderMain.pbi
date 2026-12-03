@@ -100,6 +100,7 @@ XIncludeFile "SkyDraw.pbi"
 XIncludeFile "MaskedTextureCache.pbi"
 XIncludeFile "DrawSegs.pbi"
 XIncludeFile "MaskedDraw.pbi"
+XIncludeFile "SpriteDraw.pbi"
 
 #PLANERENDER_Magic = $504C4D31
 #PLANERENDER_MaxSpans = 200000
@@ -297,6 +298,76 @@ Structure PlaneRenderResult
   MaskedBaseHash.q
   MaskedFinalHash.q
   MaskedOverlayAllocations.l
+  ; M4-04 sprite overlay extension; all zero in legacy modes.
+  SpriteEnabled.l
+  SpriteThings.l
+  SpriteAdmitted.l
+  SpriteListed.l
+  SpriteFilteredStart.l
+  SpriteFilteredDeathmatch.l
+  SpriteFilteredMultiplayer.l
+  SpriteFilteredSkill.l
+  SpriteFilteredNoSector.l
+  SpriteRejectedNonpositive.l
+  SpriteRejectedCommercialOnly.l
+  SpriteSectorVisits.l
+  SpriteUniqueSectors.l
+  SpriteDuplicateVisits.l
+  SpriteZeroSpanVisits.l
+  SpriteProjected.l
+  SpriteVisible.l
+  SpriteRejectedNear.l
+  SpriteRejectedSide.l
+  SpriteRejectedOffRight.l
+  SpriteRejectedOffLeft.l
+  SpriteRejectedEmpty.l
+  SpriteRejectedBadScale.l
+  SpriteRequestCount.l
+  SpriteFrameSetCount.l
+  SpriteCacheCount.l
+  SpriteCachePosts.l
+  SpriteCacheColumnBytes.q
+  SpriteCachePostBytes.q
+  SpriteCacheDataBytes.q
+  SpriteCachePeakBytes.q
+  SpriteCacheAllocations.l
+  SpriteDrawn.l
+  SpriteEmpty.l
+  SpriteProcessedColumns.l
+  SpritePosts.l
+  SpritePostRows.l
+  SpriteWrites.l
+  SpriteUniquePixels.l
+  SpriteRepeatedWrites.l
+  SpriteFullbrightPixels.l
+  SpriteFuzzPixels.l
+  SpriteClippedPosts.l
+  SpriteEmptyPosts.l
+  SpriteOffscreenRows.l
+  SpriteClampedRows.l
+  SpriteOutOfPostSamples.l
+  SpriteDrawsegsScanned.l
+  SpriteTopAssigned.l
+  SpriteBottomAssigned.l
+  SpriteTieSideChecks.l
+  SpriteTieSideTrue.l
+  SpriteTieSideFalse.l
+  SpriteMaskedPartialCalls.l
+  SpriteMaskedPartialColumns.l
+  SpriteMaskedPartialConsumed.l
+  SpriteMaskedFinalCalls.l
+  SpriteMaskedFinalColumns.l
+  SpriteMaskedFinalConsumed.l
+  SpriteMaskedSkippedConsumed.l
+  SpriteOverlayBytes.q
+  SpriteUnionUnique.l
+  SpriteMaskedIntersection.l
+  SpriteOutsideDiff.l
+  SpriteMaskErrors.l
+  SpriteChangedBytes.l
+  SpriteUnionAllocations.l
+  SpriteWorkBytes.q
+  SpriteAllocations.l
 EndStructure
 
 Global gPlaneRenderMain_LastError.s = ""
@@ -543,7 +614,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                              RequirePlanePixels.i = #False,
                              *Trace.PlaneSpanTrace = 0,
                              *Sky.SkyConfig = 0,
-                             *Masked.MaskedRenderConfig = 0)
+                             *Masked.MaskedRenderConfig = 0,
+                             *Sprite.SpriteRenderConfig = 0)
   Protected cameraX.l = 0
   Protected cameraY.l = 0
   Protected cameraHeading.q = 0
@@ -725,6 +797,75 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   Protected maskedFinalHash.q = 0
   Protected drawSegIndex.l
   Protected drawSegRecord.DrawSegRecord
+  ; M4-04 sprite overlay locals.
+  Protected spriteRequested.i = #False
+  Protected spriteTestStage.l = 0
+  Protected *spriteConfigPtr.SpriteRenderConfig = 0
+  Protected spriteResult.SpriteRenderResult
+  Protected spriteStarted.i = #False
+  Protected spriteReqCount.l = 0
+  Protected *spriteReqPtr.Long = 0
+  Protected spriteMaskMemory.i = 0
+  Protected spriteUnionMemory.i = 0
+  Protected spriteMaskAllocCount.l = 0
+  Protected spriteUnionUnique.l = 0
+  Protected spriteMaskedIntersection.l = 0
+  Protected spriteOutsideDiff.l = 0
+  Protected spriteMaskErrors.l = 0
+  Protected spriteChangedBytes.l = 0
+  Protected spriteBaseWall.l = 0
+  Protected spriteBaseRegular.l = 0
+  Protected spriteBaseSky.l = 0
+  Protected spriteBaseUncovered.l = 0
+  Protected spriteThings.l = 0
+  Protected spriteAdmitted.l = 0
+  Protected spriteListed.l = 0
+  Protected spriteFilteredStart.l = 0
+  Protected spriteFilteredDeathmatch.l = 0
+  Protected spriteFilteredMultiplayer.l = 0
+  Protected spriteFilteredSkill.l = 0
+  Protected spriteFilteredNoSector.l = 0
+  Protected spriteRejectedNonpositive.l = 0
+  Protected spriteRejectedCommercial.l = 0
+  Protected spriteSectorVisits.l = 0
+  Protected spriteUniqueSectors.l = 0
+  Protected spriteDuplicateVisits.l = 0
+  Protected spriteZeroSpanVisits.l = 0
+  Protected spriteProjected.l = 0
+  Protected spriteVisible.l = 0
+  Protected spriteRejectedNear.l = 0
+  Protected spriteRejectedSide.l = 0
+  Protected spriteRejectedOffRight.l = 0
+  Protected spriteRejectedOffLeft.l = 0
+  Protected spriteRejectedEmpty.l = 0
+  Protected spriteRejectedBadScale.l = 0
+  Protected spriteRequestCount.l = 0
+  Protected spriteFrameSetCount.l = 0
+  Protected spriteCacheCount.l = 0
+  Protected spriteCacheCapacity.l = 0
+  Protected spriteCacheRequested.l = 0
+  Protected spriteCacheReused.l = 0
+  Protected spriteCacheColumns.l = 0
+  Protected spriteCachePosts.l = 0
+  Protected spriteCacheColumnBytes.q = 0
+  Protected spriteCachePostBytes.q = 0
+  Protected spriteCacheDataBytes.q = 0
+  Protected spriteCachePeakBytes.q = 0
+  Protected spriteCacheAllocCount.l = 0
+  Protected spriteWorkBytes.q = 0
+  Protected spriteAllocCount.l = 0
+  Protected spriteVisAllocCount.l = 0
+  Protected spriteCacheAllocTotal.l = 0
+  Protected spriteMaskBytes.q = 0
+  Protected spriteUnionBytes.q = 0
+  Protected spriteBaseHash.q = 0
+  Protected spriteFinalHash.q = 0
+  Protected spriteMaskCount.l = 0
+  Protected maskedMaskCount.l = 0
+  Protected cell.i
+  Protected spriteBit.i
+  Protected maskedBit.i
+  Protected unionBit.i
 
   ; Counters copied from the caller-owned plane/timeline frames before reset.
   Protected visplanes.l = 0
@@ -871,6 +1012,42 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
       *probe = *Masked\Probe
     EndIf
   EndIf
+  If *Sprite <> 0
+    If SpriteRenderConfigIsValid(*Sprite) = #False
+      PlaneRenderSetError("PlaneRenderFrame: supplied sprite config is not ready: " +
+                          SpriteRenderLastError())
+      ProcedureReturn #False
+    EndIf
+    spriteRequested = Bool(*Sprite\Enabled <> 0)
+    spriteTestStage = *Sprite\TestFailureStage
+    If spriteTestStage < 0 Or spriteTestStage > 5
+      PlaneRenderSetError("PlaneRenderFrame: sprite test-failure stage is outside 0..5.")
+      ProcedureReturn #False
+    EndIf
+    If spriteRequested <> 0
+      If maskedRequested = 0
+        PlaneRenderSetError("PlaneRenderFrame: sprite mode requires the masked-middle pass.")
+        ProcedureReturn #False
+      EndIf
+      If skyRequested = 0
+        PlaneRenderSetError("PlaneRenderFrame: sprite mode requires the episode sky pass.")
+        ProcedureReturn #False
+      EndIf
+      If WADIsOpen() = #False
+        PlaneRenderSetError("PlaneRenderFrame: sprite mode requires an open WAD.")
+        ProcedureReturn #False
+      EndIf
+      If *Sprite\Catalog = 0 Or *Sprite\Catalog\Magic <> #SPRITE_CatalogMagic
+        PlaneRenderSetError("PlaneRenderFrame: sprite catalog is not initialized.")
+        ProcedureReturn #False
+      EndIf
+      If probeRequested <> 0
+        PlaneRenderSetError("PlaneRenderFrame: legacy masked probe is not valid in sprite mode.")
+        ProcedureReturn #False
+      EndIf
+      *spriteConfigPtr = *Sprite
+    EndIf
+  EndIf
 
   If WallViewGet(*View, @cameraX, @cameraY, @cameraHeading, @cameraViewZ) = #False
     PlaneRenderSetError("PlaneRenderFrame: cannot read wall view: " + WallViewLastError())
@@ -904,6 +1081,109 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                             @visibilityAllocations) = #False
     failureText = "PlaneRenderFrame cannot read visibility counters: " + WallVisibilityLastError()
     Goto PlaneRenderFailure
+  EndIf
+
+  ; M4-04: build static THINGS, actual-timeline sector visits, fixed projection,
+  ; stable order, raw selected-PATCH cache and seg-side geometry before any pixel
+  ; draw. Every owned object is local and released on success/failure.
+  If spriteRequested
+    spriteStarted = #True
+    If SpriteRenderResultReset(@spriteResult) = #False
+      failureText = "PlaneRenderFrame sprite result initialization failed: " +
+                    SpriteRenderLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    spriteResult\Enabled = 1
+    If WorldThingsBuild(*Level, @spriteResult\World) = #False
+      failureText = "PlaneRenderFrame world THINGS build failed: " +
+                    WorldThingsLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If WorldSectorVisitsBuild(@spriteResult\World, @timeline,
+                              @spriteResult\Visits) = #False
+      failureText = "PlaneRenderFrame sprite sector-visit build failed: " +
+                    SpriteProjectLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If SpriteProjectBuild(@spriteResult\World, @spriteResult\Visits,
+                          *View, *Projection, *spriteConfigPtr\Catalog,
+                          @spriteResult\Visible) = #False
+      failureText = "PlaneRenderFrame sprite projection/sort failed: " +
+                    SpriteProjectLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    spriteReqCount = SpriteVisSetRequestCount(@spriteResult\Visible)
+    *spriteReqPtr = SpriteVisSetRequestPtr(@spriteResult\Visible)
+    If spriteReqCount < 0 Or (spriteReqCount > 0 And *spriteReqPtr = 0)
+      failureText = "PlaneRenderFrame selected sprite-PATCH request list is unavailable."
+      Goto PlaneRenderFailure
+    EndIf
+    If SpritePatchCacheBuild(@spriteResult\Cache, *spriteReqPtr,
+                             spriteReqCount) = #False
+      failureText = "PlaneRenderFrame sprite PATCH cache build failed: " +
+                    SpritePatchCacheLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If SpriteDrawPrepare(*Level, @spriteResult\Context) = #False
+      failureText = "PlaneRenderFrame sprite seg-geometry preparation failed: " +
+                    SpriteDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+
+    If WorldThingsGetStats(@spriteResult\World, @spriteThings, @spriteAdmitted,
+                            @spriteListed, 0, @spriteFilteredStart,
+                            @spriteFilteredDeathmatch, @spriteFilteredMultiplayer,
+                            @spriteFilteredSkill, @spriteFilteredNoSector,
+                            @spriteRejectedNonpositive,
+                            @spriteRejectedCommercial, 0, 0, @spriteWorkBytes,
+                            0, @spriteAllocCount) = #False
+      failureText = "PlaneRenderFrame world THINGS statistics failed: " +
+                    WorldThingsLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    spriteSectorVisits = spriteResult\Visits\VisitCount
+    spriteUniqueSectors = spriteResult\Visits\UniqueSectors
+    spriteDuplicateVisits = spriteResult\Visits\DuplicateVisits
+    spriteZeroSpanVisits = spriteResult\Visits\ZeroSpanVisits
+    If SpriteVisSetGetStats(@spriteResult\Visible, @spriteProjected,
+                             @spriteVisible, 0, @spriteRejectedNear,
+                             @spriteRejectedSide, @spriteRejectedOffRight,
+                             @spriteRejectedOffLeft, @spriteRejectedEmpty,
+                             @spriteRejectedBadScale, 0,
+                             @spriteRequestCount, @spriteFrameSetCount,
+                             0, 0, 0, @spriteVisAllocCount) = #False
+      failureText = "PlaneRenderFrame sprite visible-set statistics failed: " +
+                    SpriteProjectLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If SpritePatchCacheGetStats(@spriteResult\Cache, @spriteCacheCount,
+                                 @spriteCacheCapacity, @spriteCacheRequested,
+                                 @spriteCacheReused, @spriteCacheColumns,
+                                 @spriteCachePosts, @spriteCacheColumnBytes,
+                                 @spriteCachePostBytes, @spriteCacheDataBytes,
+                                 @spriteCachePeakBytes,
+                                 @spriteCacheAllocCount) = #False
+      failureText = "PlaneRenderFrame sprite PATCH cache statistics failed: " +
+                    SpritePatchCacheLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If spriteRequestCount <> spriteCacheCount
+      failureText = "PlaneRenderFrame sprite request/cache entry accounting disagrees."
+      Goto PlaneRenderFailure
+    EndIf
+    spriteCacheAllocTotal = spriteCacheAllocCount + spriteResult\Context\Allocations
+    spriteAllocCount = spriteAllocCount + spriteResult\Visits\Allocations +
+                       spriteVisAllocCount + spriteCacheAllocTotal
+    spriteWorkBytes = spriteWorkBytes + spriteResult\Visible\TotalBytes +
+                      spriteCachePeakBytes
+    If spriteWorkBytes > #SPRITEPROJ_MaxCombinedBytes
+      failureText = "PlaneRenderFrame sprite work bytes exceed the checked combined budget."
+      Goto PlaneRenderFailure
+    EndIf
+    If spriteTestStage = 1
+      failureText = "PlaneRenderFrame test-only injected failure after sprite preparation."
+      Goto PlaneRenderFailure
+    EndIf
   EndIf
 
   ; M4-02: scan the already-marked sky visplanes. The episode texture is
@@ -1337,7 +1617,145 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   ; M4-03 deferred masked middle overlay: only after walls, flats and sky. The
   ; drawsegs are swept in reverse creation order (far to near for this pass),
   ; with each record's own immutable clip snapshots. No sort/distance heuristic.
-  If maskedRequested
+  If spriteRequested
+    maskedEnabled = #True
+    If WallFrameHash64(@frame, @maskedBaseHash) = #False
+      failureText = "PlaneRenderFrame sprite base hash failed: " + WallDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If spriteTestStage = 2
+      failureText = "PlaneRenderFrame test-only injected failure after the base pass before sprite overlay."
+      Goto PlaneRenderFailure
+    EndIf
+    baseCopyMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    overlayMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    spriteMaskMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    spriteUnionMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+    If baseCopyMemory = 0 Or overlayMemory = 0 Or spriteMaskMemory = 0 Or
+       spriteUnionMemory = 0
+      failureText = "PlaneRenderFrame: out of memory for sprite/masked base and overlay masks."
+      Goto PlaneRenderFailure
+    EndIf
+    *baseCopy = baseCopyMemory
+    *overlay = overlayMemory
+    overlayAllocCount = 4
+    CopyMemory(frame\Pixels, *baseCopy, Int(#PLANERENDER_CoverageBytes))
+    FillMemory(*overlay, Int(#PLANERENDER_CoverageBytes), 0)
+    FillMemory(spriteMaskMemory, Int(#PLANERENDER_CoverageBytes), 0)
+    FillMemory(spriteUnionMemory, Int(#PLANERENDER_CoverageBytes), 0)
+
+    If SpriteRenderMaskedFrame(@spriteResult\Visible, @drawSegs,
+                               @spriteResult\Cache, @maskedCache, @table,
+                               *Colormap, @frame, spriteMaskMemory, *overlay,
+                               @spriteResult\DrawTally, @maskedTally,
+                               @spriteResult\Context, spriteTestStage,
+                               *spriteConfigPtr\FuzzProbe) = #False
+      failureText = "PlaneRenderFrame sprite/masked interleaved draw failed: " +
+                    SpriteDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+
+    If MaskedDrawGetStats(@maskedTally, @maskedProcessedRecords,
+                          @maskedProcessedColumns, @maskedSkippedConsumed,
+                          @maskedEmptyColumns, @maskedPosts, @maskedPostRows,
+                          @maskedWrites, @maskedUniquePixels,
+                          @maskedRepeatedWrites, @maskedOutOfPostSamples,
+                          @maskedClippedPosts, @maskedClampedRows,
+                          @maskedOffscreenRows) = #False
+      failureText = "PlaneRenderFrame sprite masked tally read failed: " + MaskedDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If DrawSegFrameGetStats(@drawSegs, @drawSegCount, 0,
+                            @drawSegMaskedRecords, @drawSegMaskedCells,
+                            @drawSegCaptured, @drawSegConsumed,
+                            @drawSegPending, @drawSegSilNone, @drawSegSilTop,
+                            @drawSegSilBottom, @drawSegSilBoth,
+                            @drawSegTopSnapshots, @drawSegBottomSnapshots,
+                            @drawSegConstantTop, @drawSegConstantBottom,
+                            @drawSegRecordBytes, @drawSegClipBytes,
+                            @drawSegPendingBytes, @drawSegTotalBytes, 0,
+                            @drawSegAllocCount) = #False
+      failureText = "PlaneRenderFrame sprite drawseg statistics read failed: " + DrawSegsLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If drawSegCaptured <> drawSegMaskedCells Or
+       drawSegConsumed <> drawSegMaskedCells Or drawSegPending <> 0
+      failureText = "PlaneRenderFrame sprite masked capture/consumption accounting disagrees."
+      Goto PlaneRenderFailure
+    EndIf
+    If spriteResult\DrawTally\UniquePixels <> (spriteResult\DrawTally\Writes - spriteResult\DrawTally\RepeatedWrites)
+      failureText = "PlaneRenderFrame sprite unique/write/repeat accounting disagrees."
+      Goto PlaneRenderFailure
+    EndIf
+    If maskedUniquePixels <> maskedTally\UniquePixels
+      failureText = "PlaneRenderFrame sprite masked unique pixels disagree with its tally."
+      Goto PlaneRenderFailure
+    EndIf
+
+    ; Independent sprite/masked masks, union mask and bit-domain audit.
+    spriteUnionUnique = 0
+    spriteMaskedIntersection = 0
+    spriteMaskErrors = 0
+    spriteMaskCount = 0
+    maskedMaskCount = 0
+    For cell = 0 To Int(#PLANERENDER_FramePixelCount) - 1
+      spriteBit = PeekA(spriteMaskMemory + cell)
+      maskedBit = PeekA(*overlay + cell)
+      If spriteBit <> 0 And spriteBit <> 1
+        spriteMaskErrors + 1
+        spriteBit = 0
+      EndIf
+      If maskedBit <> 0 And maskedBit <> 1
+        spriteMaskErrors + 1
+        maskedBit = 0
+      EndIf
+      If spriteBit <> 0
+        spriteMaskCount + 1
+      EndIf
+      If maskedBit <> 0
+        maskedMaskCount + 1
+      EndIf
+      If spriteBit <> 0 And maskedBit <> 0
+        spriteMaskedIntersection + 1
+      EndIf
+      unionBit = Bool(spriteBit <> 0 Or maskedBit <> 0)
+      PokeA(spriteUnionMemory + cell, unionBit)
+      If unionBit <> 0
+        spriteUnionUnique + 1
+      EndIf
+    Next
+    If spriteMaskCount <> spriteResult\DrawTally\UniquePixels
+      failureText = "PlaneRenderFrame sprite overlay mask count disagrees with sprite writes."
+      Goto PlaneRenderFailure
+    EndIf
+    If maskedMaskCount <> maskedUniquePixels
+      failureText = "PlaneRenderFrame masked overlay mask count disagrees with masked writes."
+      Goto PlaneRenderFailure
+    EndIf
+    If spriteUnionUnique > Int(#PLANERENDER_FramePixelCount)
+      failureText = "PlaneRenderFrame sprite/masked union mask exceeds 64000 pixels."
+      Goto PlaneRenderFailure
+    EndIf
+    If PlaneRenderMaskedOverlayAudit(@frame, *baseCopy, spriteUnionMemory,
+                                     *coverage, *planeCoveragePtr,
+                                     skyCoverageMemory, @spriteUnionUnique,
+                                     @spriteBaseWall, @spriteBaseRegular,
+                                     @spriteBaseSky, @spriteBaseUncovered,
+                                     @spriteChangedBytes, @spriteOutsideDiff,
+                                     @spriteMaskErrors) = #False
+      failureText = "PlaneRenderFrame sprite union overlay audit failed: " +
+                    PlaneRenderLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If spriteOutsideDiff <> 0 Or spriteMaskErrors <> 0
+      failureText = "PlaneRenderFrame sprite union audit changed bytes outside the union or found bad mask bits."
+      Goto PlaneRenderFailure
+    EndIf
+    If WallFrameHash64(@frame, @maskedFinalHash) = #False
+      failureText = "PlaneRenderFrame sprite final hash failed: " + WallDrawLastError()
+      Goto PlaneRenderFailure
+    EndIf
+  ElseIf maskedRequested
     maskedEnabled = #True
     If WallFrameHash64(@frame, @maskedBaseHash) = #False
       failureText = "PlaneRenderFrame masked base hash failed: " + WallDrawLastError()
@@ -1502,7 +1920,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                     coverageAllocCount + planeFrameAllocCount + timelineAllocCount +
                     cacheAllocations + flatCacheAllocCount +
                     skyCache\Allocations + skyMaskAllocCount +
-                    drawSegAllocCount + maskedCacheAllocCount + overlayAllocCount
+                    drawSegAllocCount + maskedCacheAllocCount + overlayAllocCount +
+                    spriteAllocCount
   *Result\SpanCount = spanCount
   *Result\SegmentCount = planCount
   *Result\TexturePlanCount = spanCount
@@ -1687,6 +2106,83 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     *Result\MaskedBaseCopyBytes = Int(#PLANERENDER_CoverageBytes)
     *Result\MaskedBaseHash = maskedBaseHash
     *Result\MaskedOverlayAllocations = overlayAllocCount
+    If spriteRequested
+      *Result\SpriteEnabled = 1
+      *Result\SpriteThings = spriteThings
+      *Result\SpriteAdmitted = spriteAdmitted
+      *Result\SpriteListed = spriteListed
+      *Result\SpriteFilteredStart = spriteFilteredStart
+      *Result\SpriteFilteredDeathmatch = spriteFilteredDeathmatch
+      *Result\SpriteFilteredMultiplayer = spriteFilteredMultiplayer
+      *Result\SpriteFilteredSkill = spriteFilteredSkill
+      *Result\SpriteFilteredNoSector = spriteFilteredNoSector
+      *Result\SpriteRejectedNonpositive = spriteRejectedNonpositive
+      *Result\SpriteRejectedCommercialOnly = spriteRejectedCommercial
+      *Result\SpriteSectorVisits = spriteSectorVisits
+      *Result\SpriteUniqueSectors = spriteUniqueSectors
+      *Result\SpriteDuplicateVisits = spriteDuplicateVisits
+      *Result\SpriteZeroSpanVisits = spriteZeroSpanVisits
+      *Result\SpriteProjected = spriteProjected
+      *Result\SpriteVisible = spriteVisible
+      *Result\SpriteRejectedNear = spriteRejectedNear
+      *Result\SpriteRejectedSide = spriteRejectedSide
+      *Result\SpriteRejectedOffRight = spriteRejectedOffRight
+      *Result\SpriteRejectedOffLeft = spriteRejectedOffLeft
+      *Result\SpriteRejectedEmpty = spriteRejectedEmpty
+      *Result\SpriteRejectedBadScale = spriteRejectedBadScale
+      *Result\SpriteRequestCount = spriteRequestCount
+      *Result\SpriteFrameSetCount = spriteFrameSetCount
+      *Result\SpriteCacheCount = spriteCacheCount
+      *Result\SpriteCachePosts = spriteCachePosts
+      *Result\SpriteCacheColumnBytes = spriteCacheColumnBytes
+      *Result\SpriteCachePostBytes = spriteCachePostBytes
+      *Result\SpriteCacheDataBytes = spriteCacheDataBytes
+      *Result\SpriteCachePeakBytes = spriteCachePeakBytes
+      *Result\SpriteCacheAllocations = spriteCacheAllocCount
+      *Result\SpriteDrawn = spriteResult\DrawTally\SpritesDrawn
+      *Result\SpriteEmpty = spriteResult\DrawTally\SpritesEmpty
+      *Result\SpriteProcessedColumns = spriteResult\DrawTally\ProcessedColumns
+      *Result\SpritePosts = spriteResult\DrawTally\Posts
+      *Result\SpritePostRows = spriteResult\DrawTally\PostRows
+      *Result\SpriteWrites = spriteResult\DrawTally\Writes
+      *Result\SpriteUniquePixels = spriteResult\DrawTally\UniquePixels
+      *Result\SpriteRepeatedWrites = spriteResult\DrawTally\RepeatedWrites
+      *Result\SpriteFullbrightPixels = spriteResult\DrawTally\FullbrightPixels
+      *Result\SpriteFuzzPixels = spriteResult\DrawTally\FuzzPixels
+      *Result\SpriteClippedPosts = spriteResult\DrawTally\ClippedPosts
+      *Result\SpriteEmptyPosts = spriteResult\DrawTally\EmptyPosts
+      *Result\SpriteOffscreenRows = spriteResult\DrawTally\OffscreenRows
+      *Result\SpriteClampedRows = spriteResult\DrawTally\ClampedRows
+      *Result\SpriteOutOfPostSamples = spriteResult\DrawTally\OutOfPostSamples
+      *Result\SpriteDrawsegsScanned = spriteResult\DrawTally\DrawsegsScanned
+      *Result\SpriteTopAssigned = spriteResult\DrawTally\TopAssigned
+      *Result\SpriteBottomAssigned = spriteResult\DrawTally\BottomAssigned
+      *Result\SpriteTieSideChecks = spriteResult\DrawTally\TieSideChecks
+      *Result\SpriteTieSideTrue = spriteResult\DrawTally\TieSideTrue
+      *Result\SpriteTieSideFalse = spriteResult\DrawTally\TieSideFalse
+      *Result\SpriteMaskedPartialCalls = spriteResult\DrawTally\MaskedPartialCalls
+      *Result\SpriteMaskedPartialColumns = spriteResult\DrawTally\MaskedPartialColumns
+      *Result\SpriteMaskedPartialConsumed = spriteResult\DrawTally\MaskedPartialConsumed
+      *Result\SpriteMaskedFinalCalls = spriteResult\DrawTally\MaskedFinalCalls
+      *Result\SpriteMaskedFinalColumns = spriteResult\DrawTally\MaskedFinalColumns
+      *Result\SpriteMaskedFinalConsumed = spriteResult\DrawTally\MaskedFinalConsumed
+      *Result\SpriteMaskedSkippedConsumed = spriteResult\DrawTally\MaskedSkippedConsumed
+      *Result\SpriteOverlayBytes = Int(#PLANERENDER_CoverageBytes) * 2
+      *Result\SpriteUnionUnique = spriteUnionUnique
+      *Result\SpriteMaskedIntersection = spriteMaskedIntersection
+      *Result\SpriteOutsideDiff = spriteOutsideDiff
+      *Result\SpriteMaskErrors = spriteMaskErrors
+      *Result\SpriteChangedBytes = spriteChangedBytes
+      *Result\SpriteUnionAllocations = 2
+      *Result\SpriteWorkBytes = spriteWorkBytes
+      *Result\SpriteAllocations = spriteAllocCount
+      *Result\MaskedBaseWall = spriteBaseWall
+      *Result\MaskedBaseRegular = spriteBaseRegular
+      *Result\MaskedBaseSky = spriteBaseSky
+      *Result\MaskedBaseUncovered = spriteBaseUncovered
+      *Result\MaskedChangedBytes = spriteChangedBytes
+      *Result\MaskedOutsideOverlayDiff = spriteOutsideDiff
+    EndIf
   EndIf
   *Result\Ready = 1
 
@@ -1705,6 +2201,17 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     FreeMemory(overlayMemory)
     overlayMemory = 0
     *overlay = 0
+  EndIf
+  If spriteMaskMemory <> 0
+    FreeMemory(spriteMaskMemory)
+    spriteMaskMemory = 0
+  EndIf
+  If spriteUnionMemory <> 0
+    FreeMemory(spriteUnionMemory)
+    spriteUnionMemory = 0
+  EndIf
+  If spriteStarted <> 0
+    SpriteRenderResultReset(@spriteResult)
   EndIf
   If skyCoverageMemory <> 0
     FreeMemory(skyCoverageMemory)
@@ -1743,6 +2250,15 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   EndIf
   If overlayMemory <> 0
     FreeMemory(overlayMemory)
+  EndIf
+  If spriteMaskMemory <> 0
+    FreeMemory(spriteMaskMemory)
+  EndIf
+  If spriteUnionMemory <> 0
+    FreeMemory(spriteUnionMemory)
+  EndIf
+  If spriteStarted <> 0
+    SpriteRenderResultReset(@spriteResult)
   EndIf
   If skyCoverageMemory <> 0
     FreeMemory(skyCoverageMemory)
@@ -2558,6 +3074,94 @@ Procedure.i PlaneRenderGetMaskedStats(*Result.PlaneRenderResult,
   If *MaskedOverlayAllocations <> 0
     PokeL(*MaskedOverlayAllocations, *Result\MaskedOverlayAllocations)
   EndIf
+  gPlaneRenderMain_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+ ; M4-04 sprite statistics. Numeric copy only; no WAD/catalog/frame/cache pointer
+; is published by this getter.
+Procedure.i PlaneRenderGetSpriteStats(*Result.PlaneRenderResult,
+                                      *Out.SpriteRenderStats)
+  If PlaneRenderResultIsValid(*Result) = #False
+    PlaneRenderSetError("Plane render sprite statistics: result is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Out = 0
+    PlaneRenderSetError("Plane render sprite statistics: output pointer is null.")
+    ProcedureReturn #False
+  EndIf
+  FillMemory(*Out, Int(SizeOf(SpriteRenderStats)), 0)
+  *Out\Magic = #SPRITEDRAW_StatsMagic
+  *Out\Ready = 1
+  *Out\Enabled = *Result\SpriteEnabled
+  *Out\Things = *Result\SpriteThings
+  *Out\Admitted = *Result\SpriteAdmitted
+  *Out\Listed = *Result\SpriteListed
+  *Out\FilteredStart = *Result\SpriteFilteredStart
+  *Out\FilteredDeathmatch = *Result\SpriteFilteredDeathmatch
+  *Out\FilteredMultiplayer = *Result\SpriteFilteredMultiplayer
+  *Out\FilteredSkill = *Result\SpriteFilteredSkill
+  *Out\FilteredNoSector = *Result\SpriteFilteredNoSector
+  *Out\RejectedNonpositive = *Result\SpriteRejectedNonpositive
+  *Out\RejectedCommercialOnly = *Result\SpriteRejectedCommercialOnly
+  *Out\SectorVisits = *Result\SpriteSectorVisits
+  *Out\UniqueSectors = *Result\SpriteUniqueSectors
+  *Out\DuplicateVisits = *Result\SpriteDuplicateVisits
+  *Out\ZeroSpanVisits = *Result\SpriteZeroSpanVisits
+  *Out\Projected = *Result\SpriteProjected
+  *Out\Visible = *Result\SpriteVisible
+  *Out\RejectedNear = *Result\SpriteRejectedNear
+  *Out\RejectedSide = *Result\SpriteRejectedSide
+  *Out\RejectedOffRight = *Result\SpriteRejectedOffRight
+  *Out\RejectedOffLeft = *Result\SpriteRejectedOffLeft
+  *Out\RejectedEmpty = *Result\SpriteRejectedEmpty
+  *Out\RejectedBadScale = *Result\SpriteRejectedBadScale
+  *Out\RequestCount = *Result\SpriteRequestCount
+  *Out\FrameSetCount = *Result\SpriteFrameSetCount
+  *Out\CacheCount = *Result\SpriteCacheCount
+  *Out\CachePosts = *Result\SpriteCachePosts
+  *Out\CacheColumnBytes = *Result\SpriteCacheColumnBytes
+  *Out\CachePostBytes = *Result\SpriteCachePostBytes
+  *Out\CacheDataBytes = *Result\SpriteCacheDataBytes
+  *Out\CachePeakBytes = *Result\SpriteCachePeakBytes
+  *Out\CacheAllocations = *Result\SpriteCacheAllocations
+  *Out\Drawn = *Result\SpriteDrawn
+  *Out\Empty = *Result\SpriteEmpty
+  *Out\ProcessedColumns = *Result\SpriteProcessedColumns
+  *Out\Posts = *Result\SpritePosts
+  *Out\PostRows = *Result\SpritePostRows
+  *Out\Writes = *Result\SpriteWrites
+  *Out\UniquePixels = *Result\SpriteUniquePixels
+  *Out\RepeatedWrites = *Result\SpriteRepeatedWrites
+  *Out\FullbrightPixels = *Result\SpriteFullbrightPixels
+  *Out\FuzzPixels = *Result\SpriteFuzzPixels
+  *Out\ClippedPosts = *Result\SpriteClippedPosts
+  *Out\EmptyPosts = *Result\SpriteEmptyPosts
+  *Out\OffscreenRows = *Result\SpriteOffscreenRows
+  *Out\ClampedRows = *Result\SpriteClampedRows
+  *Out\OutOfPostSamples = *Result\SpriteOutOfPostSamples
+  *Out\DrawsegsScanned = *Result\SpriteDrawsegsScanned
+  *Out\TopAssigned = *Result\SpriteTopAssigned
+  *Out\BottomAssigned = *Result\SpriteBottomAssigned
+  *Out\TieSideChecks = *Result\SpriteTieSideChecks
+  *Out\TieSideTrue = *Result\SpriteTieSideTrue
+  *Out\TieSideFalse = *Result\SpriteTieSideFalse
+  *Out\MaskedPartialCalls = *Result\SpriteMaskedPartialCalls
+  *Out\MaskedPartialColumns = *Result\SpriteMaskedPartialColumns
+  *Out\MaskedPartialConsumed = *Result\SpriteMaskedPartialConsumed
+  *Out\MaskedFinalCalls = *Result\SpriteMaskedFinalCalls
+  *Out\MaskedFinalColumns = *Result\SpriteMaskedFinalColumns
+  *Out\MaskedFinalConsumed = *Result\SpriteMaskedFinalConsumed
+  *Out\MaskedSkippedConsumed = *Result\SpriteMaskedSkippedConsumed
+  *Out\OverlayBytes = *Result\SpriteOverlayBytes
+  *Out\UnionUnique = *Result\SpriteUnionUnique
+  *Out\MaskedIntersection = *Result\SpriteMaskedIntersection
+  *Out\OutsideDiff = *Result\SpriteOutsideDiff
+  *Out\MaskErrors = *Result\SpriteMaskErrors
+  *Out\ChangedBytes = *Result\SpriteChangedBytes
+  *Out\UnionAllocations = *Result\SpriteUnionAllocations
+  *Out\WorkBytes = *Result\SpriteWorkBytes
+  *Out\Allocations = *Result\SpriteAllocations
   gPlaneRenderMain_LastError = ""
   ProcedureReturn #True
 EndProcedure

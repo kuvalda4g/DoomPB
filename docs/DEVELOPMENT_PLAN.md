@@ -343,19 +343,24 @@ Owner IWAD unchanged 12,408,292 bytes/MD5
 
 **Основные модули:** `Planes.pbi`, `Sprites.pbi`, расширение `Draw.pbi` и `RenderMain.pbi`.
 
-**Текущий статус:** M4-01, M4-02, M4-03 and M4-03a PARTIAL development slices
-accepted in the working tree; full M4 remains open. Version stays `0.3.0`; do not
-start M4-04.
+**Текущий статус:** M4-01, M4-02, M4-03, M4-03a and M4-04 PARTIAL development
+slices are present in the working tree; full M4 remains open. Version stays
+`0.3.0`. M4-04 is a static single-player Ultra-Violence sprite preview slice, not
+a running game; M4-05 has not started.
 
 Actual Windows verification: M4-01 PL01-PL60 60 cases/214 assertions/0 failures;
 PI01-PI03 3/76/0; owner PI04 1/150/0; M4-02 SK01-SK48 48/349/0; SI01-SI03 3/140/0;
 owner SI04 1/85/0; M4-03 DM01-DM64 64/199/0; DI01-DI03 3/104/0; owner DI04
 1/119/0; M4-03a RC01-RC18 18/152/0; RI01-RI03 3/73/0; owner RR01-RR05 6/119/0;
 owner 288-scenario sweep 36 harness cases/293 assertions/288 successes.
-Executable aggregate **934 cases/7,413 assertions/0 failures** without IWAD and
-**987/8,986/0** with owner IWAD (M2 owner `36/240` replaces synthetic `35/221`
-once; sweep scenarios are separate from harness cases); full script **298/298**
-no-IWAD and **404/404** owner-IWAD, both exit 0. Real GUI E1M1/E1M2/E4M1
+M4-04 SP01-SP64 64/145/0; SPI01-SPI04 4/43/0; owner SPR-I01-I05 5/231/0; separate
+sprite-enabled owner sweep 36 harness cases/294 assertions/288 successes, 172
+sprite/42 fullbright/4 fuzz/15 masked/13 interleaving/2 clamp scenarios (sprite
+2 samples at E3M6 `$40000000`; masked 40 samples at E1M6 default).
+Executable aggregate **1,002 cases/7,601 assertions/0 failures** without IWAD and
+**1,096/9,699/0** with owner IWAD (M2 owner `36/240` replaces synthetic `35/221`
+once; sweep scenarios are separate from harness cases); full script **329/329**
+no-IWAD and **455/455** owner-IWAD, both exit 0. Real GUI E1M1/E1M2/E4M1
 `--show-planes`/`--show-sky` previews at 960x600 and the repaired
 E3M2/E4M3/E4M8 override views at 960x600 closed with exit 0. M4-03a backlog:
 D1-D4 fixed with root cause (checked offscreen clip domain; closed-door
@@ -373,13 +378,18 @@ counted bounded clamp. See `docs/tasks/M4_03A_OPEN_TASKS.md`.
 - [ ] `COLORMAP` и оригинальные правила освещения/расстояния: PARTIAL — plane
   `zlight[16][128]`/`COLORMAP` remap and sky `COLORMAP[0]` implemented and
   independently checked; dynamic extralight/light animation remain deferred.
-- [ ] masked midtextures (M4-03 PARTIAL implemented), sprite clipping: the
-  masked path has owned drawsegs, raw texturecolumn capture, deferred
-  back-to-front PATCH post overlay and `--show-masked`; sprites remain out of
-  scope.
+- [x] masked midtextures (M4-03 PARTIAL implemented), static sprite clipping
+  (M4-04 PARTIAL): owned drawsegs, raw texturecolumn capture, deferred
+  back-to-front PATCH post overlay, `--show-masked`, static THINGS/spawnstate
+  table, exact projection/rotation/flip/offsets, stable far-to-near sort, owned
+  raw sprite post cache, independent clip halves, COLORMAP/fullbright, deterministic
+  Spectre fuzz, masked interleaving and `--show-sprites`. PSprites, animation and
+  gameplay sprites remain out of scope.
 - [x] renderer correctness/regression (M4-03a): checked offscreen clip domain,
-  live `ceilingclip` lower-tier chronology, closed-door source-overlap policy,
-  RC/RI/RR regression suites and a permanent 288-scenario owner sweep.
+  live `ceilingclip` lower-tier chronology, closed-door source-overlap policy
+  (type-based; producer identity not universally proven, limitation retained and
+  not broadened), RC/RI/RR regression suites and a permanent 288-scenario owner
+  sweep.
 - [ ] анимация текстур и flats: not implemented.
 - [ ] Оружие как overlay (PSprite rendering): not implemented (M5+).
 - [ ] Сверить кадры типовых rooms/doors/lifts/outdoor/sprites: PARTIAL synthetic
@@ -398,8 +408,9 @@ counted bounded clamp. See `docs/tasks/M4_03A_OPEN_TASKS.md`.
 
 **Критерий готовности:** статический кадр E1M1 выглядит как Doom (стены, полы,
 потолки, свет, спрайты); нет систематических артефактов прозрачности/сортировки.
-M4-03 does not meet this full criterion: sprites, animation and independent
-C same-camera comparison are still open.
+M4-04 adds the static sprite layer, but full M4 still does not meet this full
+criterion: sprite/PSprite animation and independent C same-camera comparison are
+still open.
 
 ### M5 — Игровой цикл, ввод, движение (`v0.5.0`)
 

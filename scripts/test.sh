@@ -3248,6 +3248,84 @@ if [ -n "${IWAD_PATH}" ] && [ -f "${IWAD_PATH}" ]; then
     done
 fi
 
+printf '\n== M4-04 sprite suites ==\n'
+sprite_unit_bin="${REPO_ROOT}/build/DoomPB-M4SpriteUnitTests"
+sprite_integration_bin="${REPO_ROOT}/build/DoomPB-M4SpriteTests"
+sprite_iwad_bin="${REPO_ROOT}/build/DoomPB-M4SpriteIwadTests"
+sprite_sweep_bin="${REPO_ROOT}/build/DoomPB-M4SpriteSweepIwadTests"
+
+"${BUILD_SCRIPT}" --sprite-render-test
+CHECKS=$((CHECKS + 1))
+sprite_unit_output="$("${sprite_unit_bin}" 2>&1)"
+sprite_unit_status=$?
+if [ "${sprite_unit_status}" -eq 0 ] && printf '%s\n' "${sprite_unit_output}" | grep -Eq 'cases=64 assertions=[0-9]+ failures=0'; then
+    printf 'PASS: M4-04 SP01-SP64 unit suite runs 64 cases/0 failures\n'
+else
+    printf 'FAIL: M4-04 sprite unit suite failed\n%s\n' "${sprite_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --sprite-integration-test
+CHECKS=$((CHECKS + 1))
+sprite_integration_output="$("${sprite_integration_bin}" 2>&1)"
+sprite_integration_status=$?
+if [ "${sprite_integration_status}" -eq 0 ] && printf '%s\n' "${sprite_integration_output}" | grep -Eq 'cases=4 assertions=[0-9]+ failures=0'; then
+    printf 'PASS: M4-04 SPI01-SPI04 synthetic integration runs 4 cases/0 failures\n'
+else
+    printf 'FAIL: M4-04 synthetic sprite integration failed\n%s\n' "${sprite_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --sprite-iwad-test
+"${BUILD_SCRIPT}" --sprite-sweep-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ -z "${IWAD_PATH}" ] || [ ! -f "${IWAD_PATH}" ]; then
+    sprite_iwad_no_path="$("${sprite_iwad_bin}" 2>&1)"
+    sprite_iwad_no_path_status=$?
+    sprite_sweep_no_path="$("${sprite_sweep_bin}" 2>&1)"
+    sprite_sweep_no_path_status=$?
+    if [ "${sprite_iwad_no_path_status}" -eq 0 ] && [ "${sprite_sweep_no_path_status}" -eq 0 ] &&
+       printf '%s\n' "${sprite_iwad_no_path}" | grep -q 'NOT RUN' &&
+       printf '%s\n' "${sprite_sweep_no_path}" | grep -q 'NOT RUN'; then
+        printf 'PASS: M4-04 owner harnesses report NOT RUN without an IWAD\n'
+    else
+        printf 'FAIL: M4-04 optional harness NOT RUN contract failed\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+else
+    sprite_iwad_output="$("${sprite_iwad_bin}" "${IWAD_PATH}" 2>&1)"
+    sprite_iwad_status=$?
+    sprite_sweep_output="$("${sprite_sweep_bin}" "${IWAD_PATH}" 2>&1)"
+    sprite_sweep_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${sprite_iwad_status}" -eq 0 ] && printf '%s\n' "${sprite_iwad_output}" | grep -Eq 'cases=5 assertions=[0-9]+ failures=0'; then
+        printf 'PASS: M4-04 owner replay runs 5 cases/0 failures\n'
+    else
+        printf 'FAIL: M4-04 owner replay failed\n%s\n' "${sprite_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if [ "${sprite_sweep_status}" -eq 0 ] &&
+       printf '%s\n' "${sprite_sweep_output}" | grep -q 'scenarios=288 successes=288 failures=0'; then
+        printf 'PASS: M4-04 sprite-enabled sweep reports 288/288 scenarios\n'
+    else
+        printf 'FAIL: M4-04 sprite sweep failed\n%s\n' "${sprite_sweep_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
+
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${help_output}" | grep -q -- '--show-sprites'; then
+    printf 'PASS: --help documents the M4-04 --show-sprites preview\n'
+else
+    printf 'FAIL: --help does not document --show-sprites\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+check_case '--show-sprites without --iwad exits with 2' 2 'requires' --show-sprites
+check_case 'missing WAD for --show-sprites exits with 1' 1 'Cannot open WAD' --iwad definitely-missing-doompb.wad --show-sprites E1M1
+check_case '--show-masked/--show-sprites conflict exits with 2' 2 'may be used' --show-masked E1M1 --show-sprites E1M1
+check_case 'duplicate --show-sprites exits with 2' 2 'duplicate' --show-sprites E1M1 --show-sprites E1M2
+
 printf '\n'
 if [ "${FAILURES}" -ne 0 ]; then
     printf '%s of %s checks failed.\n' "${FAILURES}" "${CHECKS}" >&2

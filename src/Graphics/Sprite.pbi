@@ -53,6 +53,10 @@ Structure SpriteFrameSet
   FrameCount.l
   *WadIndices.Long
   *Flips.Byte
+  ; One byte per frame: 0 = rotation 0 supplied all views, 1 = explicit eight
+  ; rotations. This is the source spriteframe_t.rotate flag, retained so a
+  ; renderer never has to infer it from repeated lump indices.
+  *Rotates.Byte
 EndStructure
 
 Global gSprite_LastError.s = ""
@@ -116,12 +120,16 @@ Procedure.i SpriteFrameSetReset(*FrameSet.SpriteFrameSet)
     If *FrameSet\Flips <> 0
       FreeMemory(*FrameSet\Flips)
     EndIf
+    If *FrameSet\Rotates <> 0
+      FreeMemory(*FrameSet\Rotates)
+    EndIf
   EndIf
 
   *FrameSet\Magic = 0
   *FrameSet\FrameCount = 0
   *FrameSet\WadIndices = 0
   *FrameSet\Flips = 0
+  *FrameSet\Rotates = 0
   gSprite_LastError = ""
   ProcedureReturn #True
 EndProcedure
@@ -418,6 +426,7 @@ Procedure.i SpriteBuildFrames(*Catalog.SpriteCatalog, SpriteID.s, *Result.Sprite
   Protected frameCount.i
   Protected indices.i = 0
   Protected flipBytes.i = 0
+  Protected rotateBytes.i = 0
   Protected sourceIndex.i
   Protected targetIndex.i
 
@@ -538,17 +547,22 @@ Procedure.i SpriteBuildFrames(*Catalog.SpriteCatalog, SpriteID.s, *Result.Sprite
 
   indices = AllocateMemory(frameCount * #SPRITE_RotationCount * 4)
   flipBytes = AllocateMemory(frameCount * #SPRITE_RotationCount)
-  If indices = 0 Or flipBytes = 0
+  rotateBytes = AllocateMemory(frameCount)
+  If indices = 0 Or flipBytes = 0 Or rotateBytes = 0
     If indices <> 0
       FreeMemory(indices)
     EndIf
     If flipBytes <> 0
       FreeMemory(flipBytes)
     EndIf
+    If rotateBytes <> 0
+      FreeMemory(rotateBytes)
+    EndIf
     SpriteSetError("Out of memory while building sprite frames.")
     ProcedureReturn #False
   EndIf
   For frame = 0 To frameCount - 1
+    PokeA(rotateBytes + frame, Bool(PeekA(@state(0) + frame) = 2))
     For rotation = 0 To 7
       targetIndex = (frame * 8 + rotation) * 4
       PokeL(indices + targetIndex, PeekL(@slots(0) + targetIndex))
@@ -560,6 +574,7 @@ Procedure.i SpriteBuildFrames(*Catalog.SpriteCatalog, SpriteID.s, *Result.Sprite
   *Result\FrameCount = frameCount
   *Result\WadIndices = indices
   *Result\Flips = flipBytes
+  *Result\Rotates = rotateBytes
   gSprite_LastError = ""
   ProcedureReturn #True
 EndProcedure
@@ -587,6 +602,29 @@ Procedure.i SpriteFrameGet(*FrameSet.SpriteFrameSet, FrameIndex.i, Rotation.i, *
   EndIf
   If *Flip <> 0
     PokeL(*Flip, PeekA(*FrameSet\Flips + offset))
+  EndIf
+  gSprite_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+; Source spriteframe_t.rotate flag for one frame. 0 = single view (rot=0 lump),
+; 1 = explicit eight rotations. Rejecting a missing metadata array is safer than
+; inferring the mode from equal lump indices.
+Procedure.i SpriteFrameGetRotate(*FrameSet.SpriteFrameSet, FrameIndex.i, *Rotate.Long)
+  If *FrameSet = 0 Or *FrameSet\Magic <> #SPRITE_FrameSetMagic
+    SpriteSetError("Sprite frame set is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If FrameIndex < 0 Or FrameIndex >= *FrameSet\FrameCount
+    SpriteSetError("Sprite frame index out of range: " + Str(FrameIndex) + ".")
+    ProcedureReturn #False
+  EndIf
+  If *FrameSet\Rotates = 0
+    SpriteSetError("Sprite frame set lacks rotation-mode metadata.")
+    ProcedureReturn #False
+  EndIf
+  If *Rotate <> 0
+    PokeL(*Rotate, PeekA(*FrameSet\Rotates + FrameIndex))
   EndIf
   gSprite_LastError = ""
   ProcedureReturn #True

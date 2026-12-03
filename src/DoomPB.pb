@@ -65,6 +65,7 @@ Procedure PrintHelp()
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-planes <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-sky <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-masked <ExMy>")
+  PrintN("  " + #DoomPB_Name + " --iwad <path> --show-sprites <ExMy>")
   PrintN("")
   PrintN("Options:")
   PrintN("  -h, --help       Show this help and exit")
@@ -96,6 +97,9 @@ Procedure PrintHelp()
   PrintN("                     Render the M4-03 combined walls + flats + sky frame with")
   PrintN("                     deferred back-to-front masked middle textures (requires")
   PrintN("                     --iwad)")
+  PrintN("      --show-sprites <ExMy>")
+  PrintN("                     Render the M4-04 static single-player Ultra-Violence")
+  PrintN("                     sprite overlay with masked interleaving (requires --iwad)")
   PrintN("")
   PrintN("Without options " + #DoomPB_Name + " prints its bootstrap status and exits.")
   PrintN("WAD metadata, named lookup, TITLEPIC presentation, M3-05 wall-only")
@@ -105,7 +109,8 @@ Procedure PrintHelp()
   PrintN("The M4-01 preview draws regular flats after walls; F_SKY1 stays")
   PrintN("deferred/background and counted. M4-02 draws the episode sky only in")
   PrintN("marked F_SKY1 bands. M4-03 adds the deferred back-to-front masked")
-  PrintN("middle-texture overlay. Sprites are not rendered yet.")
+  PrintN("middle-texture overlay. M4-04 adds an opt-in static world-sprite")
+  PrintN("overlay; animation, AI, weapons and gameplay remain unimplemented.")
   PrintN("Payload bytes are exposed only through the WAD API, not through this CLI.")
   PrintN("Gameplay is not implemented yet.")
   PrintN("No game data is read unless --iwad is supplied.")
@@ -120,7 +125,8 @@ Procedure PrintBootstrapStatus()
   PrintN("Gameplay is not implemented yet.")
   PrintN("Use '--iwad <path> --dump-info', '--lump-info <name>', '--show-title',")
   PrintN("'--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>',")
-  PrintN("'--show-planes <ExMy>', '--show-sky <ExMy>' or '--show-masked <ExMy>'.")
+  PrintN("'--show-planes <ExMy>', '--show-sky <ExMy>', '--show-masked <ExMy>' or")
+  PrintN("'--show-sprites <ExMy>'.")
   PrintN("A legally obtained DOOM.WAD is required for game data, never for this build itself.")
 EndProcedure
 
@@ -931,7 +937,8 @@ EndProcedure
 ; detected/normalized and deferred to background with explicit counters; it is
 ; never loaded or drawn as an ordinary flat. Prints metadata/counters/FNV only,
 ; never WAD bytes, texture/flat pixels, coordinates or screenshots.
-Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i)
+Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
+                           SpriteEnabled.i = #False)
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -958,6 +965,10 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i)
   Protected renderResult.PlaneRenderResult
   Protected skyConfig.SkyConfig
   Protected maskedConfig.MaskedRenderConfig
+  Protected spriteCatalog.SpriteCatalog
+  Protected spriteConfig.SpriteRenderConfig
+  Protected spriteStats.SpriteRenderStats
+  Protected spriteCatalogBuilt.l = #False
   Protected maskedResultEnabled.l = 0
   Protected skyResultEnabled.l = 0
   Protected skyEpisode.l = 0
@@ -1274,8 +1285,22 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i)
       errorText = "Cannot initialize the masked renderer: " + MaskedDrawLastError()
     EndIf
   EndIf
+  If errorText = "" And SpriteEnabled
+    If SpriteCatalogBuild(@spriteCatalog) = #False
+      errorText = "Cannot build the S_START/S_END sprite catalog: " + SpriteLastError()
+    Else
+      spriteCatalogBuilt = #True
+      If SpriteRenderConfigInit(@spriteConfig, #True, @spriteCatalog) = #False
+        errorText = "Cannot initialize the sprite renderer: " + SpriteRenderLastError()
+      EndIf
+    EndIf
+  EndIf
   If errorText = ""
-    If MaskedEnabled <> 0
+    If SpriteEnabled <> 0
+      frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
+                                 @colormap, @target, @renderResult, #True, 0,
+                                 @skyConfig, @maskedConfig, @spriteConfig)
+    ElseIf MaskedEnabled <> 0
       frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
                                  @colormap, @target, @renderResult, #True, 0,
                                  @skyConfig, @maskedConfig)
@@ -1405,6 +1430,14 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i)
       errorText = "Masked mode capture/consumption accounting disagrees."
     ElseIf maskedWrites <> maskedUniquePixels + maskedRepeatedWrites
       errorText = "Masked mode writes do not equal unique plus repeated overlay pixels."
+    ElseIf SpriteEnabled
+      If maskedBaseWall + maskedBaseRegular + maskedBaseSky + maskedBaseUncovered <> renderResult\SpriteUnionUnique
+        errorText = "Sprite union base intersections do not sum to the unique overlay pixels."
+      ElseIf maskedOutsideDiff <> 0 Or renderResult\SpriteMaskErrors <> 0
+        errorText = "Sprite union changed bytes outside its overlay coverage or found bad mask bits."
+      ElseIf maskedChangedBytes > renderResult\SpriteUnionUnique
+        errorText = "Sprite union changed more bytes than its unique overlay pixels."
+      EndIf
     ElseIf maskedBaseWall + maskedBaseRegular + maskedBaseSky + maskedBaseUncovered <> maskedUniquePixels
       errorText = "Masked mode base intersections do not sum to the unique overlay pixels."
     ElseIf maskedOutsideDiff <> 0
@@ -1511,6 +1544,73 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i)
       PrintN("Masked base/final hashes: " + WallFrameHashHex64(maskedBaseHash) + " / " +
              WallFrameHashHex64(maskedFinalHash) + ".")
     EndIf
+    If SpriteEnabled
+      If PlaneRenderGetSpriteStats(@renderResult, @spriteStats) = #False
+        errorText = "Cannot read the sprite statistics: " + PlaneRenderLastError()
+      Else
+        PrintN("Sprite policy: single-player Ultra-Violence (skill bit 4), initial spawnstate, static frame.")
+        PrintN("Sprite THINGS: total " + Str(spriteStats\Things) + ", admitted " +
+               Str(spriteStats\Admitted) + ", listed " + Str(spriteStats\Listed) +
+               "; starts " + Str(spriteStats\FilteredStart) + ", deathmatch " +
+               Str(spriteStats\FilteredDeathmatch) + ", MP " +
+               Str(spriteStats\FilteredMultiplayer) + ", skill " +
+               Str(spriteStats\FilteredSkill) + ", no-sector " +
+               Str(spriteStats\FilteredNoSector) + ", nonpositive " +
+               Str(spriteStats\RejectedNonpositive) + ", commercial-only " +
+               Str(spriteStats\RejectedCommercialOnly) + ".")
+        PrintN("Sprite BSP/sector visits: " + Str(spriteStats\SectorVisits) +
+               ", unique sectors " + Str(spriteStats\UniqueSectors) +
+               ", duplicate " + Str(spriteStats\DuplicateVisits) +
+               ", zero-wallspan visits " + Str(spriteStats\ZeroSpanVisits) + ".")
+        PrintN("Sprite projection: processed " + Str(spriteStats\Projected) +
+               ", visible " + Str(spriteStats\Visible) + "; rejects near/behind " +
+               Str(spriteStats\RejectedNear) + ", side " + Str(spriteStats\RejectedSide) +
+               ", right " + Str(spriteStats\RejectedOffRight) + ", left " +
+               Str(spriteStats\RejectedOffLeft) + ", empty " +
+               Str(spriteStats\RejectedEmpty) + ", bad scale " +
+               Str(spriteStats\RejectedBadScale) + ".")
+        PrintN("Sprite resources: frame sets " + Str(spriteStats\FrameSetCount) +
+               ", selected patches " + Str(spriteStats\RequestCount) +
+               ", cache entries " + Str(spriteStats\CacheCount) + ", posts " +
+               Str(spriteStats\CachePosts) + ", column/post/data bytes " +
+               Str(spriteStats\CacheColumnBytes) + "/" + Str(spriteStats\CachePostBytes) +
+               "/" + Str(spriteStats\CacheDataBytes) + ", peak " +
+               Str(spriteStats\CachePeakBytes) + ", allocations " +
+               Str(spriteStats\CacheAllocations) + ".")
+        PrintN("Sprite draw: sprites " + Str(spriteStats\Drawn) + " (empty " +
+               Str(spriteStats\Empty) + "), columns " + Str(spriteStats\ProcessedColumns) +
+               ", posts " + Str(spriteStats\Posts) + ", post rows " +
+               Str(spriteStats\PostRows) + ", writes " + Str(spriteStats\Writes) +
+               ", unique " + Str(spriteStats\UniquePixels) + ", repeated " +
+               Str(spriteStats\RepeatedWrites) + ".")
+        PrintN("Sprite lighting/fuzz: fullbright pixels " + Str(spriteStats\FullbrightPixels) +
+               ", fuzz pixels " + Str(spriteStats\FuzzPixels) +
+               " (deterministic COLORMAP map 6, fuzzpos reset per frame).")
+        PrintN("Sprite clipping: clipped posts " + Str(spriteStats\ClippedPosts) +
+               ", empty " + Str(spriteStats\EmptyPosts) + ", offscreen rows " +
+               Str(spriteStats\OffscreenRows) + ", clamped rows " +
+               Str(spriteStats\ClampedRows) + ", out-of-post samples " +
+               Str(spriteStats\OutOfPostSamples) + "; drawsegs scanned " +
+               Str(spriteStats\DrawsegsScanned) + ", top/bottom assigned " +
+               Str(spriteStats\TopAssigned) + "/" + Str(spriteStats\BottomAssigned) +
+               ", side checks " + Str(spriteStats\TieSideChecks) + " (" +
+               Str(spriteStats\TieSideTrue) + " behind).")
+        PrintN("Sprite/masked interleave: partial calls " + Str(spriteStats\MaskedPartialCalls) +
+               ", partial columns " + Str(spriteStats\MaskedPartialColumns) +
+               ", consumed-before-sprite " + Str(spriteStats\MaskedPartialConsumed) +
+               "; final calls " + Str(spriteStats\MaskedFinalCalls) + ", final columns " +
+               Str(spriteStats\MaskedFinalColumns) + ", skipped consumed " +
+               Str(spriteStats\MaskedFinalConsumed) + ".")
+        PrintN("Sprite union audit: sprite/masked union " + Str(spriteStats\UnionUnique) +
+               ", intersection " + Str(spriteStats\MaskedIntersection) +
+               ", outside diff " + Str(spriteStats\OutsideDiff) + ", mask errors " +
+               Str(spriteStats\MaskErrors) + ", changed bytes " +
+               Str(spriteStats\ChangedBytes) + "; overlay bytes " +
+               Str(spriteStats\OverlayBytes) + ".")
+        PrintN("Sprite memory: work bytes " + Str(spriteStats\WorkBytes) +
+               ", allocations " + Str(spriteStats\Allocations) + ".")
+      EndIf
+    EndIf
     PrintN("FindPlane: calls " + Str(findCalls) + ", reused " + Str(findReuse) +
            ", created " + Str(findCreate) + "; CheckPlane: calls " + Str(checkCalls) +
            ", merges " + Str(checkMerges) + ", splits " + Str(checkSplits))
@@ -1556,7 +1656,9 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i)
            Str(#VIDEO_DefaultScale) + "x nearest-neighbour presentation.")
     PrintN("Frame hash (FNV-1a64, 64000 palette bytes): " + WallFrameHashHex64(hash))
     PrintN("Close the window to exit.")
-    If MaskedEnabled
+    If SpriteEnabled
+      windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked + Sprites - " + canonical
+    ElseIf MaskedEnabled
       windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked - " + canonical
     ElseIf SkyEnabled
       windowTitle = "DoomPB - Textured Walls + Flats + Sky - " + canonical
@@ -1584,6 +1686,9 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i)
   TextureCatalogReset(@textures)
   PNamesReset(@pnames)
   ColormapReset(@colormap)
+  If spriteCatalogBuilt
+    SpriteCatalogReset(@spriteCatalog)
+  EndIf
   PaletteReset(@palette)
   If wadOpened
     WADClose()
@@ -1603,6 +1708,11 @@ EndProcedure
 
 Procedure.i ShowMasked(Path.s, MapName.s)
   ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True)
+EndProcedure
+
+; M4-04 opt-in static sprite preview: sky + masked + sprites in one pipeline.
+Procedure.i ShowSprites(Path.s, MapName.s)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True)
 EndProcedure
 
 Define argumentCount.i
@@ -1625,6 +1735,8 @@ Define showSky.i = #False
 Define skyMapName.s = ""
 Define showMasked.i = #False
 Define maskedMapName.s = ""
+Define showSprites.i = #False
+Define spritesMapName.s = ""
 Define sawIwad.i = #False
 Define index.i
 Define parseError.s = ""
@@ -1672,6 +1784,9 @@ ElseIf argumentCount = 1
       exitCode = #DoomPB_ExitUsage
     Case "--show-masked"
       PrintUsageError("'--show-masked' requires '--iwad <path> <ExMy>'.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--show-sprites"
+      PrintUsageError("'--show-sprites' requires '--iwad <path> <ExMy>'.")
       exitCode = #DoomPB_ExitUsage
     Default
       PrintUsageError("unknown option '" + argument + "'.")
@@ -1806,6 +1921,20 @@ Else
             showMasked = #True
           EndIf
         EndIf
+      Case "--show-sprites"
+        If showSprites
+          parseError = "duplicate '--show-sprites' option."
+        ElseIf index + 1 >= argumentCount
+          parseError = "'--show-sprites' requires a map name."
+        Else
+          index + 1
+          spritesMapName = ProgramParameter(index)
+          If spritesMapName = ""
+            parseError = "'--show-sprites' requires a non-empty map name."
+          Else
+            showSprites = #True
+          EndIf
+        EndIf
       Default
         parseError = "unknown option '" + argument + "'."
     EndSelect
@@ -1815,8 +1944,8 @@ Else
   If parseError <> ""
     PrintUsageError(parseError)
     exitCode = #DoomPB_ExitUsage
-  ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes + showSky + showMasked > 1
-    PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls', '--show-planes', '--show-sky' and '--show-masked' may be used.")
+  ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes + showSky + showMasked + showSprites > 1
+    PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls', '--show-planes', '--show-sky', '--show-masked' and '--show-sprites' may be used.")
     exitCode = #DoomPB_ExitUsage
   ElseIf dumpInfo And sawIwad
     exitCode = DumpWadInfo(wadPath)
@@ -1836,6 +1965,8 @@ Else
     exitCode = ShowSky(wadPath, skyMapName)
   ElseIf showMasked And sawIwad
     exitCode = ShowMasked(wadPath, maskedMapName)
+  ElseIf showSprites And sawIwad
+    exitCode = ShowSprites(wadPath, spritesMapName)
   ElseIf dumpInfo
     PrintUsageError("'--dump-info' requires '--iwad <path>'.")
     exitCode = #DoomPB_ExitUsage
@@ -1863,8 +1994,11 @@ Else
   ElseIf showMasked
     PrintUsageError("'--show-masked' requires '--iwad <path> <ExMy>'.")
     exitCode = #DoomPB_ExitUsage
+  ElseIf showSprites
+    PrintUsageError("'--show-sprites' requires '--iwad <path> <ExMy>'.")
+    exitCode = #DoomPB_ExitUsage
   ElseIf sawIwad
-    PrintUsageError("'--iwad' requires '--dump-info', '--lump-info <name>', '--show-title', '--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>', '--show-planes <ExMy>', '--show-sky <ExMy>' or '--show-masked <ExMy>'.")
+    PrintUsageError("'--iwad' requires '--dump-info', '--lump-info <name>', '--show-title', '--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>', '--show-planes <ExMy>', '--show-sky <ExMy>', '--show-masked <ExMy>' or '--show-sprites <ExMy>'.")
     exitCode = #DoomPB_ExitUsage
   Else
     PrintUsageError("no action specified.")

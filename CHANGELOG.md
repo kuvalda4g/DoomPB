@@ -3,6 +3,64 @@
 All notable changes to DoomPB are recorded here. The project is licensed under
 GPL-2.0-only; commercial Doom game data is never included.
 
+## [Unreleased] - M4-04 static sprite rendering and occlusion
+
+M4-04 adds an opt-in static world-sprite preview. THINGS are filtered for
+single-player Ultra-Violence, placed through a bounded `R_PointInSubsector`
+equivalent, linked in reverse THINGS order per sector, and collected through the
+actual `R_Subsector`/`R_AddSprites` BSP timeline with sector deduplication. A
+reproducible generator derives map-placeable `mobjinfo`/spawnstate metadata from
+pinned `info.c`/`info.h`. `R_ProjectSprite` fixed-point projection, rotations,
+secondary flip slots and signed PATCH offsets are reproduced, with a private
+`sprite` inverse scale rather than the wall inverse. Visible sprites are stable
+sorted far-to-near. Raw PATCH columns preserve original post boundaries; drawing
+uses `R_DrawSprite` reverse drawseg clipping with independent top/bottom assigned
+bits, `R_DrawVisSprite`, sector COLORMAP lighting, FF_FULLBRIGHT and the exact
+deterministic 50-entry Spectre fuzz table. Masked middles are interleaved through
+the accepted M4-03 pending-column model; no z-buffer or coverage-skip shortcut
+is used. Application version remains `0.3.0`; existing modes and fixtures are
+unchanged.
+
+### Added
+
+- `scripts/gen_thing_visual_defs.py` and generated `src/Game/ThingVisualDefsData.pbi`
+  plus `src/Game/ThingVisualDefs.pbi`.
+- `src/Renderer/WorldThings.pbi`, `SpriteProject.pbi`, `SpritePatchCache.pbi`,
+  `SpriteDraw.pbi`; optional sprite config integrated into `PlaneRenderMain.pbi`.
+- `--show-sprites <ExMy>` CLI mode preserving all prior modes.
+- `scripts/gen_sprite_golden.py` and `tests/fixtures/m4_sprite_golden.pbi`.
+- `tests/unit/sprite_render_tests.pb` SP01-SP64;
+  `tests/integration/m4_sprite_tests.pb` SPI01-SPI04;
+  `tests/integration/m4_sprite_iwad_tests.pb` SPR-I01-I05;
+  `tests/integration/m4_sprite_sweep_iwad_tests.pb` separate sprite-enabled
+  36-map x 8-heading owner sweep with ignored CSV/JSONL diagnostics.
+- Wired `-SpriteRenderTest`, `-SpriteIntegrationTest`, `-SpriteIwadTest`,
+  `-SpriteSweepIwadTest` and Bash equivalents.
+
+### Verified (Windows x64, PureBasic 6.41)
+
+- SP01-SP64: 64 cases / 145 assertions / 0 failures.
+- SPI01-SPI04: 4 / 43 / 0; exact synthetic frames `DAA9296C4BC9900D`,
+  `453E02792BD3AB25`, `B12F48BBCE2F7CF5`, with partial masked consumption,
+  independent clip halves, fuzz and A-B-A lifecycle.
+- SPR-I01-I05: 5 / 231 / 0; independent raw THINGS/projection/header/COLORMAP
+  audit with 36 projection checks (five assertions each) and 1,186 opaque, 4,739
+  PATCH-hole, 5,521 wall/drawseg-occluded, 1,099 normal-lit, 87 fullbright and 4
+  flipped texels, real fuzz in E1M5 heading `$20000000` (2 Spectres/11 ordered
+  fuzz writes, phase and raw COLORMAP[6] independently replayed, repeat resets
+  `fuzzpos`), and legacy M4-03a replay scenes still pending-zero. Full-frame
+  rollback stages 3/5 leave 64,000 target bytes unchanged with `Result.Ready=0`;
+  a zero-visible sprite frame equals the legacy masked frame.
+- Sprite-enabled owner sweep: 288/288 scenarios, 36 harness cases / 294
+  assertions; 172 sprite, 42 fullbright, 4 fuzz, 15 masked, 13 interleaving and
+  2 clamp scenarios (sprite 2 samples at E3M6 `$40000000`; masked 40 samples at
+  E1M6 default). The original M4-03a 288-scenario sweep remains
+  unchanged and passing.
+- Aggregate: 1,002 cases / 7,601 assertions / 0 failures without an IWAD and
+  1,096 / 9,699 / 0 with it. `scripts/test.ps1`: 329/329 and 455/455 checks.
+- Owner frame hashes are observed **NOT LOCKED** pending independent same-camera
+  original-C comparison.
+
 ## [Unreleased] - M4-03a renderer correctness and regression fixes
 
 M4-03a stabilizes the partial M4 renderer before sprites. It fixes the four

@@ -818,6 +818,62 @@ Procedure.i DrawSegFrameGetClipColumn(*Frame.DrawSegFrame, DsIndex.l, X.l,
   ProcedureReturn #True
 EndProcedure
 
+; Independent checked accessor for one sprite-clip half. `Half` is 0 for top
+; (sprtopclip / negonearray) and 1 for bottom (sprbottomclip / screenheightarray).
+; Unlike the combined accessor this never inspects or requires the other half, so
+; a valid silhouette with only one saved array can be consumed exactly.
+Procedure.i DrawSegFrameGetClipHalf(*Frame.DrawSegFrame, DsIndex.l, X.l,
+                                    Half.l, *Value.Long)
+  Protected *record.DrawSegRecord
+  Protected cell.l
+  Protected kind.l
+
+  If DrawSegFrameIsValid(*Frame) = #False
+    DrawSegsSetError("Drawseg clip-half access: frame is not ready.")
+    ProcedureReturn #False
+  EndIf
+  If DsIndex < 0 Or DsIndex >= *Frame\Count Or *Frame\Records = 0
+    DrawSegsSetError("Drawseg clip-half access: index is outside the frame.")
+    ProcedureReturn #False
+  EndIf
+  If Half <> 0 And Half <> 1
+    DrawSegsSetError("Drawseg clip-half access: half selector must be 0 (top) or 1 (bottom).")
+    ProcedureReturn #False
+  EndIf
+  *record = *Frame\Records + Int(DsIndex) * SizeOf(DrawSegRecord)
+  If X < *record\FirstX Or X > *record\LastX
+    DrawSegsSetError("Drawseg clip-half access: x is outside the record range.")
+    ProcedureReturn #False
+  EndIf
+  cell = X - *record\FirstX
+
+  If Half = 0
+    kind = *record\TopClipKind
+    Select kind
+      Case #DRAWSEGS_ClipTopConstant
+        PokeL(*Value, #DRAWSEGS_ScreenHeight)
+      Case #DRAWSEGS_ClipSnapshot
+        PokeL(*Value, PeekL(*Frame\ClipCells + Int(*record\TopClipOffset + cell) * SizeOf(Long)))
+      Default
+        DrawSegsSetError("Drawseg clip-half access: record has no top clip source.")
+        ProcedureReturn #False
+    EndSelect
+  Else
+    kind = *record\BottomClipKind
+    Select kind
+      Case #DRAWSEGS_ClipBottomConstant
+        PokeL(*Value, #DRAWSEGS_NoClip)
+      Case #DRAWSEGS_ClipSnapshot
+        PokeL(*Value, PeekL(*Frame\ClipCells + Int(*record\BottomClipOffset + cell) * SizeOf(Long)))
+      Default
+        DrawSegsSetError("Drawseg clip-half access: record has no bottom clip source.")
+        ProcedureReturn #False
+    EndSelect
+  EndIf
+  gDrawSegs_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
 ; Returns 1/0 for a valid record's masked-middle flag, or -1 on diagnostics.
 Procedure.i DrawSegFrameRecordIsMasked(*Frame.DrawSegFrame, DsIndex.l)
   Protected *record.DrawSegRecord
