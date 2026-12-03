@@ -5,7 +5,7 @@ in **PureBasic**. The goal is to reproduce the behaviour of id Software's
 **Linux Doom 1.10** — software renderer, fixed-point arithmetic, 35 Hz game
 ticks and WAD compatibility — rather than to reimagine it.
 
-> **Status: `0.3.0` — M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 + M4-03 partial development slices in the working tree; none of the M4 slices adds a commit/tag.**
+> **Status: `0.3.0` - M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 + M4-03 + M4-03a partial development slices in the working tree; none of the M4 slices adds a commit/tag.**
 > This release scope is a **wall-only textured preview**, not a playable Doom
 > engine. The executable validates a WAD read-only, decodes `PLAYPAL`,
 > `COLORMAP`, `PNAMES`, `TEXTURE1`/`TEXTURE2`, composes wall textures and flat/
@@ -27,8 +27,8 @@ ticks and WAD compatibility — rather than to reimagine it.
 > wall-only frame benchmark, and wired build/test targets.
 >
 > M4-01 adds online visplane collection in the unchanged M3 BSP/wall pass,
-> source-order `R_FindPlane`/`R_CheckPlane`, pre-clip `R_MarkFloor`/
-> `R_MarkCeiling` bands and post-wall `R_DrawPlanes` with real 64x64 `FlatLoad`
+> source-order `R_FindPlane`/`R_CheckPlane`, pre-clip markfloor/markceiling
+> bands inside `R_RenderSegLoop`, and post-wall `R_DrawPlanes` with real 64x64 `FlatLoad`
 > data remapped by `zlight[16][128]`/`COLORMAP`. `F_SKY1` is recognized,
 > normalized and deferred with counts, never loaded or drawn as an ordinary flat.
 > The opt-in `--show-planes <ExMy>` preview presents combined walls+floors+
@@ -52,18 +52,34 @@ ticks and WAD compatibility — rather than to reimagine it.
 > `--show-masked <ExMy>` preview presents the combined walls+flats+sky+masked
 > frame at 3x.
 >
+> M4-03a stabilizes that renderer without adding features. The four confirmed
+> pre-existing failures are fixed: E3M2 heading 0 accepts source-legal offscreen
+> clip rows in a checked logical domain, and E4M3/E4M8 closed-door upper tiers
+> are allowed to overwrite their own marked opposite plane band in source order
+> (E4M3 h0 x87/y119..121, E4M3 $20000000 x219..220/y119..120, E4M8
+> $60000000 x44/y109: 3/4/1 pixels) while every ordinary, cross-type or
+> unrelated plane overlap remains fatal. The dry plane pass, debug renderer and
+> textured renderer now all read the **live** `ceilingclip[x]` for the lower-tier
+> clamp, matching `R_RenderSegLoop`; drawseg snapshots inherit the same clip
+> chronology. E4M7's real unmaintained sidedef bytes after a '-' sentinel are
+> accepted as vanilla does. A permanent headless owner sweep renders all 36
+> Ultimate Doom maps at eight headings (**288/288 scenarios**), and the E1M6
+> default-view **40** out-of-post samples are independently classified as the
+> same source `&127` padding class and retained behind the counted bounded clamp.
+
+>
 > Actual Windows results: synthetic release suite 39 cases/444 assertions/0
 > failures; owner RI04 1 case/149 assertions/0 failures; M4-01 unit PL01-PL60
-> 60 cases/211 assertions/0 failures; synthetic PI01-PI03 3 cases/76 assertions/
+> 60 cases/214 assertions/0 failures; synthetic PI01-PI03 3 cases/76 assertions/
 > 0 failures; owner PI04 1 case/150 assertions/0 failures; M4-02 unit SK01-SK48
 > 48 cases/349 assertions/0 failures; synthetic SI01-SI03 3 cases/140 assertions/
 > 0 failures; owner SI04 1 case/85 assertions/0 failures; M4-03 unit DM01-DM64
 > 64 cases/199 assertions/0 failures; synthetic DI01-DI03 3 cases/104 assertions/
 > 0 failures; owner DI04 1 case/119 assertions/0 failures. Executable harness
-> aggregate: **913 cases / 7,185 assertions / 0 failures** without an IWAD and
+> aggregate before the M4-03a suites: **913 cases / 7,185 assertions / 0 failures** without an IWAD and
 > **924 cases / 8,346 assertions / 0 failures** with the owner IWAD; M2 owner
 > `36/240` replaces synthetic `35/221` exactly once. Full `scripts/test.ps1`:
-> **271/271** checks without an IWAD and **369/369** with it, both exit 0. Frozen
+> **298/298** checks without an IWAD and **404/404** with it, both exit 0. Frozen
 > M3-04 values and
 > M3-05 debug frame hashes (`4A923E4D357C7BD1`, `0C9627E5C2FD8D35`,
 > `9AEB8BDD16834359`) remain reproduced. Owner textured frame observations
@@ -77,13 +93,26 @@ ticks and WAD compatibility — rather than to reimagine it.
 > `DF874858F45C8DCA` (E4M1, SKY4, 71 bands/1191 pixels) and masked E1M6 frame
 > hash `023A6F51F79CE722` (3 masked records/91 columns/2668 pixels) are likewise
 > observed **NOT LOCKED** pending an independent same-camera source comparison.
-> Full Windows regression script runs **369/369 checks** with the owner IWAD and
+> Full Windows regression script runs **404/404 checks** with the owner IWAD and
 > exits 0; seven `--show-sky` and the new `--show-masked` CLI smoke/help cases pass
 > alongside all prior suites. Real GUI previews E1M1/E1M2/E4M1/E1M6 open at a
 > 960x600 client area, close with exit 0; E1M1/E1M2/E4M1 player-start masked
 > frames are pixel-identical to the sky-enabled base because those starts see no
 > masked middle pixels, while E1M6 draws 2,668 masked pixels over the wall/flat
 > base. Screenshots are kept only in ignored build storage, not committed.
+>
+> M4-03a actual Windows results: new RC01-RC18 unit 18 cases/152 assertions/0
+> failures; RI01-RI03 synthetic 3/73/0; RR01-RR05 owner replay 6/119/0; the
+> permanent sweep harness executes 36 map cases/293 assertions over 288 unique
+> map/heading scenarios, 288/288 successful with deterministic repeats. Updated
+> executable aggregate is **934 cases / 7,413 assertions / 0 failures** without
+> an IWAD and **987 / 8,986 / 0** with the owner IWAD (new replay and sweep
+> harnesses are optional owner-only; the sweep's 288 scenarios are not counted
+> as 288 harness cases). `scripts/test.ps1` passes **298/298** checks without an
+> IWAD and **404/404** with it, both exit 0. Frozen E1M1/E1M2/E4M1 M3-04 through
+> M4-03 hashes, M3-07/PL/SK/DM fixtures and PI01/PI02 hashes are preserved.
+> Repaired override views were rendered in real 960x600 GUI windows and closed
+> with exit 0; screenshots remain only in ignored build storage.
 >
 > Missing intentionally: sprites/weapons, animation, gameplay, audio/saves/demos
 > and verified Linux x64. `<128`-height texture rows use the documented bounded
@@ -247,6 +276,18 @@ repository.
 # Build the optional M4-03 real-IWAD masked overlay tests (DI04)
 ./scripts/build.ps1 -MaskedIwadTest
 
+# Build the M4-03a renderer-correctness unit tests (RC01-RC18)
+./scripts/build.ps1 -RendererCorrectnessTest
+
+# Build the M4-03a synthetic closed-door/rollback integration tests (RI01-RI03)
+./scripts/build.ps1 -RendererCorrectnessIntegrationTest
+
+# Build the optional M4-03a owner replay tests (RR01-RR05)
+./scripts/build.ps1 -RendererReplayIwadTest
+
+# Build the optional 36-map x 8-heading headless owner sweep
+./scripts/build.ps1 -RendererSweepIwadTest
+
 # Explicit compiler selection
 ./scripts/build.ps1 -CompilerPath 'C:\Program Files\PureBasic\Compilers\pbcompiler.exe'
 ```
@@ -380,6 +421,18 @@ repository.
 # Build the optional M4-03 real-IWAD masked overlay tests (DI04)
 ./scripts/build.sh --masked-iwad-test
 
+# Build the M4-03a renderer-correctness unit tests (RC01-RC18)
+./scripts/build.sh --renderer-correctness-test
+
+# Build the M4-03a synthetic closed-door/rollback integration tests (RI01-RI03)
+./scripts/build.sh --renderer-correctness-integration-test
+
+# Build the optional M4-03a owner replay tests (RR01-RR05)
+./scripts/build.sh --renderer-replay-iwad-test
+
+# Build the optional 36-map x 8-heading headless owner sweep
+./scripts/build.sh --renderer-sweep-iwad-test
+
 # Explicit compiler selection
 PB_COMPILER=/opt/purebasic/compilers/pbcompiler ./scripts/build.sh
 ```
@@ -404,8 +457,10 @@ the M4-01 visplane/real-flat/`zlight` suite (PL01-PL60), its synthetic combined
 wall+flat integration (PI01-PI03), the M4-02 sky mapping/frame/cache suite
 (SK01-SK48), its synthetic sky integration (SI01-SI03), the M4-03 masked
 midtexture/drawseg suite (DM01-DM64), its synthetic masked overlay integration
-(DI01-DI03), and all optional IWAD harnesses (NOT RUN without a supplied path;
-M4-01 PI04, M4-02 SI04 and M4-03 DI04 included),
+(DI01-DI03), the M4-03a renderer-correctness unit suite (RC01-RC18), its
+synthetic closed-door/rollback integration (RI01-RI03), and all optional IWAD
+harnesses (NOT RUN without a supplied path; M4-01 PI04, M4-02 SI04, M4-03 DI04,
+M4-03a RR01-RR05 and the 288-scenario sweep included),
 plus smoke tests against the produced executable. They need no game data and no graphical
 display for the synthetic suite; no window is opened by the automated suite
 without an explicit IWAD path. `--show-title`, `--show-walls` and
@@ -833,14 +888,15 @@ and 764 sprite entries, then loads E1M1/E1M2/E4M1 and calls
 counts and stable metadata checksums. The IWAD is never modified, and no game
 content or reconstructed images are written.
 
-Known limitations in the prepared `0.3.0` wall-only scope: single-IWAD
-operation, no PWAD overlay support, no generic `LumpCache`, no complete vanilla
-`drawseg_t` list, no floors/ceilings/sky visplanes, no sprites or weapon overlay,
-no masked two-sided midtexture back-to-front pass, no animation/gameplay/audio/
-saves/demos, and no Linux runtime validation. M3-04's headless visible interval
-records remain its own layer; M3-05/M3-06 then paint the visible **wall tiers**
-only (debug and textured), never planes or sky. `F_SKY1` is accepted as an
-ordinary flat for resource binding; sky rendering belongs to M4.
+Known limitations in the current partial-M4 working-tree scope: single-IWAD
+operation, no PWAD overlay support, no generic `LumpCache`, no sprites or weapon
+overlay, no animation/gameplay/audio/saves/demos, no verified Linux runtime and
+no independent same-camera C full-frame comparison. The M4 slices draw textured
+walls, flats, episode sky and deferred masked middles; `--show-walls` and
+`--show-textured-walls` remain wall-only previews. Closed-door source-legal
+wall/plane overlaps are explicitly counted and are the only permitted
+plane-over-wall overwrite. Owner hashes remain observed **NOT LOCKED** until an
+independent same-camera C comparison is available.
 
 ## Fixed camera and deterministic BSP traversal (M3-03)
 

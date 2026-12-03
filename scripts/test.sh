@@ -74,6 +74,10 @@ SKY_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4SkyIwadTests"
 MASKED_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4MaskedUnitTests"
 MASKED_INTEGRATION_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4MaskedTests"
 MASKED_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4MaskedIwadTests"
+RENDERER_CORRECTNESS_TEST_BIN="${REPO_ROOT}/build/DoomPB-RendererCorrectnessTests"
+RENDERER_CORRECTNESS_INTEGRATION_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4RendererCorrectnessTests"
+RENDERER_REPLAY_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4RendererReplayIwadTests"
+RENDERER_SWEEP_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M4RendererSweepIwadTests"
 M3_RELEASE_TEST_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseTests"
 M3_RELEASE_IWAD_TEST_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseIwadTests"
 M3_RELEASE_BENCHMARK_BIN="${REPO_ROOT}/build/DoomPB-M3ReleaseBenchmark"
@@ -2191,8 +2195,8 @@ else
     FAILURES=$((FAILURES + 1))
 fi
 CHECKS=$((CHECKS + 1))
-if printf '%s\n' "${plane_unit_output}" | grep -q -- 'Cases: 60, assertions: 211, failures: 0'; then
-    printf 'PASS: M4-01 unit suite runs 60 cases/211 assertions/0 failures\n'
+if printf '%s\n' "${plane_unit_output}" | grep -q -- 'Cases: 60, assertions: 214, failures: 0'; then
+    printf 'PASS: M4-01 unit suite runs 60 cases/214 assertions/0 failures\n'
 else
     printf 'FAIL: M4-01 plane unit case/assertion totals differ\n%s\n' "${plane_unit_output}" >&2
     FAILURES=$((FAILURES + 1))
@@ -2943,6 +2947,209 @@ else
     fi
 fi
 
+printf '\n== M4-03a renderer-correctness unit build ==\n'
+run_build --check --renderer-correctness-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03a renderer-correctness unit syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-03a renderer-correctness unit syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+run_build --renderer-correctness-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03a renderer-correctness unit build exits with 0\n'
+else
+    printf 'FAIL: M4-03a renderer-correctness unit build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+if [ -f "${RENDERER_CORRECTNESS_TEST_BIN}" ]; then
+    printf 'PASS: M4-03a renderer-correctness unit output exists\n'
+else
+    printf 'FAIL: M4-03a renderer-correctness unit output missing\n' >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+renderer_correctness_unit_output="$("${RENDERER_CORRECTNESS_TEST_BIN}" 2>&1)"
+renderer_correctness_unit_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${renderer_correctness_unit_status}" -eq 0 ]; then
+    printf 'PASS: M4-03a RC01-RC18 unit tests exit with 0\n'
+else
+    printf 'FAIL: M4-03a RC01-RC18 unit tests exit with %s\n' "${renderer_correctness_unit_status}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+if printf '%s\n' "${renderer_correctness_unit_output}" | grep -Eq -- '^RESULT: PASS'; then
+    printf 'PASS: M4-03a RC01-RC18 reports PASS\n'
+else
+    printf 'FAIL: M4-03a RC01-RC18 did not report PASS\n%s\n' "${renderer_correctness_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+if printf '%s\n' "${renderer_correctness_unit_output}" | grep -q -- 'Cases: 18, assertions: 152, failures: 0'; then
+    printf 'PASS: M4-03a unit suite runs 18 cases/152 assertions/0 failures\n'
+else
+    printf 'FAIL: M4-03a unit case/assertion totals differ\n%s\n' "${renderer_correctness_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+printf '\n== M4-03a renderer-correctness integration build ==\n'
+run_build --check --renderer-correctness-integration-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03a renderer-correctness integration syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-03a renderer-correctness integration syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+run_build --renderer-correctness-integration-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03a renderer-correctness integration build exits with 0\n'
+else
+    printf 'FAIL: M4-03a renderer-correctness integration build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+if [ -f "${RENDERER_CORRECTNESS_INTEGRATION_TEST_BIN}" ]; then
+    printf 'PASS: M4-03a renderer-correctness integration output exists\n'
+else
+    printf 'FAIL: M4-03a renderer-correctness integration output missing\n' >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+renderer_correctness_integration_output="$("${RENDERER_CORRECTNESS_INTEGRATION_TEST_BIN}" 2>&1)"
+renderer_correctness_integration_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${renderer_correctness_integration_status}" -eq 0 ]; then
+    printf 'PASS: M4-03a RI01-RI03 synthetic integration exits with 0\n'
+else
+    printf 'FAIL: M4-03a RI01-RI03 synthetic integration exits with %s\n' "${renderer_correctness_integration_status}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+if printf '%s\n' "${renderer_correctness_integration_output}" | grep -Eq -- '^RESULT: PASS'; then
+    printf 'PASS: M4-03a RI01-RI03 reports PASS\n'
+else
+    printf 'FAIL: M4-03a RI01-RI03 did not report PASS\n%s\n' "${renderer_correctness_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+if printf '%s\n' "${renderer_correctness_integration_output}" | grep -q -- 'Cases: 3, assertions: 73, failures: 0'; then
+    printf 'PASS: M4-03a integration runs 3 cases/73 assertions/0 failures\n'
+else
+    printf 'FAIL: M4-03a integration case/assertion totals differ\n%s\n' "${renderer_correctness_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+printf '\n== M4-03a owner replay/sweep build ==\n'
+run_build --check --renderer-replay-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03a owner replay syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-03a owner replay syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+run_build --renderer-replay-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03a owner replay build exits with 0\n'
+else
+    printf 'FAIL: M4-03a owner replay build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+run_build --check --renderer-sweep-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03a renderer sweep syntax check exits with 0\n'
+else
+    printf 'FAIL: M4-03a renderer sweep syntax check exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+run_build --renderer-sweep-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ "${LAST_STATUS}" -eq 0 ]; then
+    printf 'PASS: M4-03a renderer sweep build exits with 0\n'
+else
+    printf 'FAIL: M4-03a renderer sweep build exits with %s\n' "${LAST_STATUS}" >&2
+    FAILURES=$((FAILURES + 1))
+    exit 1
+fi
+
+if [ -z "${IWAD_PATH}" ]; then
+    replay_no_path="$("${RENDERER_REPLAY_IWAD_TEST_BIN}" 2>&1)"
+    replay_no_path_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${replay_no_path_status}" -eq 0 ]; then
+        printf 'PASS: M4-03a RR replay exits with 0 without a WAD path\n'
+    else
+        printf 'FAIL: M4-03a RR replay exits with %s without a WAD path\n' "${replay_no_path_status}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    if printf '%s\n' "${replay_no_path}" | grep -q -- 'NOT RUN'; then
+        printf 'PASS: M4-03a RR replay reports NOT RUN without a WAD path\n'
+    else
+        printf 'FAIL: M4-03a RR replay did not report NOT RUN\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    sweep_no_path="$("${RENDERER_SWEEP_IWAD_TEST_BIN}" 2>&1)"
+    sweep_no_path_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${sweep_no_path_status}" -eq 0 ]; then
+        printf 'PASS: M4-03a renderer sweep exits with 0 without a WAD path\n'
+    else
+        printf 'FAIL: M4-03a renderer sweep exits with %s without a WAD path\n' "${sweep_no_path_status}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    if printf '%s\n' "${sweep_no_path}" | grep -q -- 'NOT RUN'; then
+        printf 'PASS: M4-03a renderer sweep reports NOT RUN without a WAD path\n'
+    else
+        printf 'FAIL: M4-03a renderer sweep did not report NOT RUN\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+else
+    replay_output="$("${RENDERER_REPLAY_IWAD_TEST_BIN}" "${IWAD_PATH}" 2>&1)"
+    replay_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${replay_status}" -eq 0 ]; then
+        printf 'PASS: M4-03a RR01-RR05 owner replay exits with 0\n'
+    else
+        printf 'FAIL: M4-03a RR01-RR05 owner replay exits with %s\n' "${replay_status}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    if printf '%s\n' "${replay_output}" | grep -Eq -- '^RESULT: PASS'; then
+        printf 'PASS: M4-03a RR01-RR05 reports PASS\n'
+    else
+        printf 'FAIL: M4-03a RR01-RR05 did not report PASS\n%s\n' "${replay_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    if printf '%s\n' "${replay_output}" | grep -q -- 'Cases: 6, assertions: 119, failures: 0'; then
+        printf 'PASS: M4-03a RR replay runs 6 cases/119 assertions/0 failures\n'
+    else
+        printf 'FAIL: M4-03a RR replay totals differ\n%s\n' "${replay_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    sweep_output="$("${RENDERER_SWEEP_IWAD_TEST_BIN}" "${IWAD_PATH}" 2>&1)"
+    sweep_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${sweep_status}" -eq 0 ]; then
+        printf 'PASS: M4-03a 288-scenario owner sweep exits with 0\n'
+    else
+        printf 'FAIL: M4-03a 288-scenario owner sweep exits with %s\n' "${sweep_status}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    if printf '%s\n' "${sweep_output}" | grep -q -- 'scenarios=288 successes=288 failures=0'; then
+        printf 'PASS: M4-03a sweep reports 288/288 successful scenarios\n'
+    else
+        printf 'FAIL: M4-03a sweep did not report 288/288 successes\n%s\n' "${sweep_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
 printf '\n== Smoke tests ==\n'
 
 check_case '--version exits with 0 and prints DoomPB 0.3.0' 0 '^DoomPB 0\.3\.0$' --version

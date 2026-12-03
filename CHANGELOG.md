@@ -3,6 +3,108 @@
 All notable changes to DoomPB are recorded here. The project is licensed under
 GPL-2.0-only; commercial Doom game data is never included.
 
+## [Unreleased] - M4-03a renderer correctness and regression fixes
+
+M4-03a stabilizes the partial M4 renderer before sprites. It fixes the four
+confirmed pre-existing failures without disabling overlap checks: E3M2 heading 0
+now accepts source-legal offscreen clip boundaries in a checked logical domain,
+and E4M3/E4M8 closed-door upper tiers may overwrite only their own marked opposite
+plane band in source order (3/4/1 pixels respectively). Ordinary wall/plane
+overlaps remain fatal. The dry plane pass, debug wall renderer, textured wall
+renderer and drawseg snapshots now share the live `ceilingclip[x]` lower-tier
+chronology from `R_RenderSegLoop`. Real E4M7 unmaintained sidedef trailing bytes
+after a '-' sentinel are accepted as vanilla does. Application version remains
+`0.3.0`; prior APIs, previews, frozen fixtures and hashes are unchanged unless a
+scene previously aborted.
+
+### Added
+
+- `src/Renderer/Planes.pbi`: checked logical clip domain, source-legal offscreen
+  band suppression counters, and live ceiling boundary for mark consumers.
+- `src/Renderer/WallSpanDefs.pbi`: explicit base-coverage codes (ordinary wall,
+  closed-door top/bottom tier) shared by wall, plane and masked audits.
+- `src/Renderer/PlaneDraw.pbi`: source-ordered closed-door plane-over-wall
+  overwrite allowance with explicit `SourceWallOverlaps` accounting; all other
+  coverage conflicts still abort.
+- `src/Renderer/PlaneRenderMain.pbi`: wall-owned + source-overlap reconciliation,
+  result `WallSourceOverlaps`, and coverage-code validation.
+- `src/Map/MapValidate.pbi`: vanilla-compatible '-'/NUL unused wall slot policy.
+- `scripts/gen_renderer_correctness_golden.py` and tracked synthetic
+  `tests/fixtures/m4_renderer_correctness_golden.pbi`: independent closed-door
+  plane oracle and RC column/sampler constants.
+- `tests/unit/renderer_correctness_tests.pb` RC01-RC18;
+  `tests/integration/m4_renderer_correctness_tests.pb` RI01-RI03 and synthetic
+  RC01/RC02 map builders; `tests/integration/m4_renderer_replay_iwad_tests.pb`
+  RR01-RR05; `tests/integration/m4_renderer_sweep_iwad_tests.pb` permanent
+  headless 36-map x 8-heading owner sweep with ignored CSV/JSONL diagnostics.
+- Wired `-RendererCorrectnessTest`, `-RendererCorrectnessIntegrationTest`,
+  `-RendererReplayIwadTest`, `-RendererSweepIwadTest` and Bash equivalents.
+
+### Verified (Windows x64, PureBasic 6.41)
+
+- RC01-RC18: 18 cases / 152 assertions / 0 failures.
+- RI01-RI03: 3 / 73 / 0. RI01 hash `64DDA193ABCCBF25`, 1600 source overlaps;
+  RI02 hash `BAAD35488CBAB6FD`, 575 overlaps, 42,195 wall-owned + 21,805 plane
+  pixels; both match the independent oracle byte-for-byte. RI03 preserves the
+  frozen PI01/T01 hash and proves 64,000-byte rollback plus A->A repeat.
+- RR01-RR05: 6 / 119 / 0. E3M2 h0 `466B9729EBBE2C09`; E4M3 h0
+  `D9C25DFF377662C1` (3 overlaps); E4M3 $20000000 `D5784B5BFA12FD46`
+  (4 overlaps); E4M8 $60000000 `B13C89D757E4552B` (1 overlap); E1M6 h0
+  `B9CD83CE5B6ECDEA`/`78E1CD73E03B2045`; E1M6 default
+  `91E87EFAAA57F8EB`/`023A6F51F79CE722` with 40 independently classified
+  direct-post `&127` out-of-post samples. Owner hashes remain NOT LOCKED.
+- Permanent sweep: 288 unique scenarios (36 maps x 8 headings), 288/288
+  successful and deterministic; harness totals 36 cases / 293 assertions.
+- Audit evidence: the 8 accepted source overlaps are exactly:
+  E4M3 h0 x=87 y=119..121 (3; ds21/seg301/line692/front sector 1/back 35,
+  closed-door top tier, floor plane 2 h=64 flat=46 light=144);
+  E4M3 $20000000 x=219..220 y=119..120 (4; ds71/seg301/line692, front 1/
+  back 35, closed-door top tier, floor plane 5 h=64 flat=46 light=144);
+  E4M8 $60000000 x=44 y=109 (1; ds40/seg185/line103, front 28/back 29,
+  closed-door top tier, floor plane 18 h=16 flat=24 light=144). Each plane
+  band is marked by the same span (`R_RenderSegLoop` markfloor) and drawn by
+  the later `R_DrawPlanes`; no unrelated/cross-type/ordinary wall is allowed.
+- Sweep observed logical clip values min=-4/max=200 over 633,978 observations
+  (D1 is the -4 floorclip case); max spans 210, visplanes 69, drawsegs 210,
+  opening cells 1,763, drawseg bytes 33,844, masked cells 200, allocations 58,
+  all within the existing 200,000-record/64 MiB/128 MiB budgets.
+- GUI capture used Win32 `PrintWindow` on real 960x600 windows; full client RGB
+  versus software nearest-neighbour RGBA pixel comparison was **NOT RUN** (not
+  claimed).
+- D1 was caused by the runtime clip-domain check rejecting a source-legal
+  offscreen boundary. PL24 had codified that wrong -1..200 contract; the unit
+  test was not the runtime cause. `R_MarkCeiling`/`R_MarkFloor` are not
+  separate Linux Doom 1.10 functions; those blocks are inline in
+  `R_RenderSegLoop`.
+- Updated executable aggregate: **934 cases / 7,413 assertions / 0 failures**
+  without an IWAD and **987 / 8,986 / 0** with the owner IWAD. `scripts/test.ps1`:
+  **298/298** checks without an IWAD and **404/404** with it, both exit 0.
+  Frozen M3-04/M3-05/M3-06/M4-01/M4-02/M4-03 owner fingerprints and synthetic
+  PI01/PI02, SK, DM fixtures remain reproduced. `gen_renderer_correctness_golden.py`
+  regeneration twice is byte-identical (SHA256
+  `DB9704A00BB2B16C91EC629DB1A7A65AC14C44FF996BE83AB7C62D2A0C937DF2`).
+- Real Windows GUI override harness rendered the repaired E3M2/E4M3/E4M8 views at
+  exact 960x600 client and closed with exit 0; default E3M2/E4M3/E4M8/E1M6
+  `--show-masked` windows also exited 0. Screenshots stayed in ignored build/.
+
+### Primary sources and deviations
+
+- Pinned `r_segs.c` `R_StoreWallRange`/`R_RenderSegLoop` (live ceilingclip and
+  offscreen yl/yh; markceiling/markfloor blocks are inline, not separate
+  functions), `r_plane.c` `R_MakeSpans`/`R_DrawPlanes`, `r_draw.c`
+  `R_DrawSpan`/`R_DrawColumn` (`&127`), `r_things.c`
+  `R_DrawMaskedColumn`, `r_main.c` clip-array setup.
+- DoomPB keeps Long clip cells in a checked logical domain rather than emulating
+  C `short` truncation; values outside drawable 0..199 are closed boundaries and
+  source-legal visible intersections are identical. C byte-board offscreen
+  writes are suppressed and counted, not fabricated into visible bands.
+- Closed-door plane-over-wall overwrite is the only permitted base overlap. It is
+  source-ordered (walls first, planes later), counted, and excluded from the
+  disjoint wall-owned base count.
+- E1M6 direct-post samples that the source would read into padding/adjacent bytes
+  remain clamped to the last payload byte and counted; this safe deviation is not
+  claimed byte-exact for those 40 rows. No WAD payload is committed.
+
 ## [Unreleased] - M4-03 masked midtextures and drawsegs (partial M4)
 
 M4-03 adds the deferred back-to-front masked-middle pass. The wall loop captures

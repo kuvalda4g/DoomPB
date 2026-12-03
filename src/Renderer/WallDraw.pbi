@@ -76,6 +76,15 @@ XIncludeFile "WallProject.pbi"
 #WALLDRAW_ClipMagic  = $57564331
 #WALLDRAW_TallyMagic = $57545431
 
+; Explicit base-coverage codes. Code 1 is ordinary wall geometry. Codes 2/3 mark
+; the closed-door top/bottom tiers whose source tier can legally extend across
+; the span's own marked opposite plane band; R_DrawPlanes runs later and owns
+; those rows (last writer). No other plane-over-wall overlap is permitted.
+#WALLDRAW_CoverageNone           = #WALLCOVER_None
+#WALLDRAW_CoverageWall           = #WALLCOVER_Wall
+#WALLDRAW_CoverageClosedTop      = #WALLCOVER_ClosedTop
+#WALLDRAW_CoverageClosedBottom   = #WALLCOVER_ClosedBottom
+
 #WALLDRAW_FNV_Offset = -3750763034362895579
 #WALLDRAW_FNV_Prime  = 1099511628211
 
@@ -437,6 +446,12 @@ Procedure.i WallDrawSpan(*FrameBuffer.FrameBuffer, *Plan.WallSpanPlan,
       ElseIf *Plan\MarkCeiling <> 0
         PokeL(*Clip\Ceiling + column * SizeOf(Long), yl - 1)
       EndIf
+
+      ; r_segs.c R_RenderSegLoop reads the *live* ceilingclip after the upper,
+      ; mark-only-ceiling or no-upper branch. DoomPB previously reused the
+      ; pre-column snapshot here; the stale value is source-divergent when a
+      ; crossed/closed-door geometry changes the ceiling boundary mid-column.
+      ceilClip = PeekL(*Clip\Ceiling + column * SizeOf(Long))
 
       If *Plan\BottomTier <> 0
         mid = WallPixLowToY(pixLowCurrent)

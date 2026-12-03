@@ -319,8 +319,13 @@ class PlaneState:
         self.records[index]["Top"][x + 1] = 255
 
 
-def wall_clip_coverage(scene, plans):
-    """Independent wall tier painted-cell coverage from the same plans/clip."""
+def wall_clip_coverage(scene, plans, closed_door_codes=False):
+    """Independent wall tier painted-cell coverage from the same plans/clip.
+
+    Optional closed_door_codes marks a closed-door upper tier as 2 and lower tier
+    as 3 so the plane oracle can model the source-ordered R_DrawPlanes overwrite.
+    The default keeps the historical 0/1 coverage used by frozen fixtures.
+    """
     coverage = [0] * (VIEWWIDTH * VIEWHEIGHT)
     clipped_ranges = []
     ceilingclip = [-1] * VIEWWIDTH
@@ -367,12 +372,20 @@ def wall_clip_coverage(scene, plans):
                         floorclip[column] = yh + 1
                 elif plan["MarkFloor"]:
                     floorclip[column] = yh + 1
-            for low, high in painted:
+            painted_codes = []
+            if closed_door_codes and plan["ClosedDoor"] and not plan["MiddleTier"]:
+                if plan["TopTier"]:
+                    painted_codes.append((painted[0], 2))
+                if plan["BottomTier"]:
+                    painted_codes.append((painted[1] if plan["TopTier"] else painted[0], 3))
+            else:
+                painted_codes = [(span, 1) for span in painted]
+            for (low, high), code in painted_codes:
                 if low <= high:
                     for row in range(low, high + 1):
                         if row < 0 or row >= VIEWHEIGHT:
                             raise ValueError("wall painted row out of frame")
-                        coverage[row * VIEWWIDTH + column] = 1
+                        coverage[row * VIEWWIDTH + column] = code
                     clipped_ranges.append((column, low, high))
     return coverage, clipped_ranges, ceilingclip, floorclip
 
@@ -509,7 +522,7 @@ def plane_capture(scene, plans):
 
 
 def plane_draw(scene, plans, projection, sine, yslope, distscale, zlight,
-               coverage, captured, frame):
+               coverage, captured, frame, closed_door_overlaps=False):
     """Independent r_plane.c R_DrawPlanes / r_draw.c R_DrawSpan full plane pass."""
     state = captured["state"]
     viewx = signed32(scene["view"][0])
@@ -526,6 +539,7 @@ def plane_draw(scene, plans, projection, sine, yslope, distscale, zlight,
     spanstart = [0] * VIEWHEIGHT
     spans = []
     plane_pixels = 0
+    source_overlaps = 0
     floor_pixels = 0
     ceiling_pixels = 0
     floor_visplanes = 0
@@ -583,7 +597,7 @@ def plane_draw(scene, plans, projection, sine, yslope, distscale, zlight,
         pixels_before = plane_pixels
         def map_plane(row, x1, x2):
             nonlocal plane_pixels, row_cache_hits, row_cache_misses, colormap_texels
-            nonlocal closed_rows
+            nonlocal closed_rows, source_overlaps
             if planeheight != cachedheight[row]:
                 cachedheight[row] = planeheight
                 distance = fixed_mul(planeheight, yslope[row])
@@ -616,8 +630,13 @@ def plane_draw(scene, plans, projection, sine, yslope, distscale, zlight,
                 x = x1 + step
                 offset = row * VIEWWIDTH + x
                 if coverage[offset] != 0:
-                    raise ValueError("plane pixel overlaps wall coverage at x=%d,y=%d" %
-                                     (x, row))
+                    allowed = 2 if plane_is_floor else 3
+                    if (closed_door_overlaps and coverage[offset] == allowed):
+                        source_overlaps += 1
+                        coverage[offset] = 0
+                    else:
+                        raise ValueError("plane pixel overlaps wall coverage at x=%d,y=%d" %
+                                         (x, row))
                 frame[offset] = mapped
                 colormap_texels += 1
                 plane_pixels += 1
@@ -669,6 +688,7 @@ def plane_draw(scene, plans, projection, sine, yslope, distscale, zlight,
         "row_cache_hits": row_cache_hits, "row_cache_misses": row_cache_misses,
         "colormap_texels": colormap_texels,
         "opened_rows": opened_rows, "closed_rows": closed_rows,
+        "source_overlaps": source_overlaps,
     }
 
 

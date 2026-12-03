@@ -150,6 +150,9 @@ Structure PlaneRenderResult
   MarkFloorCalls.l
   MarkCeilingBands.l
   MarkFloorBands.l
+  ClipMinValue.l
+  ClipMaxValue.l
+  ClipValueCount.l
   TimelineVisits.l
   TimelineEvents.l
   ZeroSpanVisits.l
@@ -176,6 +179,7 @@ Structure PlaneRenderResult
   WallUncoveredTexels.l
   WallShortHeightFallbacks.l
   WallCoveredPixels.l
+  WallSourceOverlaps.l
   NonZeroBytes.l
   ZeroBytes.l
   ComposedTextures.l
@@ -392,12 +396,13 @@ Procedure.i PlaneRenderCoverageAudit(*Coverage.Byte, *CoveredPixels.Long)
   EndIf
   For cellIndex = 0 To Int(#PLANERENDER_CoverageBytes) - 1
     value = PeekA(*Coverage + cellIndex)
-    If value <> 0 And value <> 1
-      PlaneRenderSetError("Plane coverage audit: coverage byte is not 0/1 at cell " +
+    If value <> #WALLCOVER_None And value <> #WALLCOVER_Wall And
+       value <> #WALLCOVER_ClosedTop And value <> #WALLCOVER_ClosedBottom
+      PlaneRenderSetError("Plane coverage audit: coverage byte is not a recognized wall code at cell " +
                           Str(cellIndex) + ": " + Str(value) + ".")
       ProcedureReturn #False
     EndIf
-    If value <> 0
+    If value <> #WALLCOVER_None
       covered + 1
     EndIf
   Next
@@ -460,7 +465,8 @@ Procedure.i PlaneRenderMaskedOverlayAudit(*Frame.FrameBuffer, *BaseCopy.Byte,
       If *SkyMask <> 0
         skyValue = PeekA(*SkyMask + cell)
       EndIf
-      If wallValue <> 0 And wallValue <> 1
+      If wallValue <> #WALLCOVER_None And wallValue <> #WALLCOVER_Wall And
+         wallValue <> #WALLCOVER_ClosedTop And wallValue <> #WALLCOVER_ClosedBottom
         maskErrors + 1
         wallValue = 0
       EndIf
@@ -613,6 +619,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   Protected planeFrameAllocCount.l = 0
   Protected timelineAllocCount.l = 0
   Protected wallCoveredPixels.l = 0
+  Protected wallSourceOverlaps.l = 0
   Protected nonzeroBytes.l = 0
   Protected zeroBytes.l = 0
   ; M4-02 sky locals.
@@ -749,6 +756,9 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   Protected markFloorCalls.l = 0
   Protected markCeilingBands.l = 0
   Protected markFloorBands.l = 0
+  Protected clipMinValue.l = 0
+  Protected clipMaxValue.l = 0
+  Protected clipValueCount.l = 0
   Protected timelineVisits.l = 0
   Protected timelineEvents.l = 0
   Protected zeroSpanVisits.l = 0
@@ -1226,6 +1236,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     failureText = "PlaneRenderFrame plane drawing failed: " + PlaneDrawLastError()
     Goto PlaneRenderFailure
   EndIf
+  wallSourceOverlaps = planeTally\SourceWallOverlaps
 
   ; Copy and validate frame/timeline/plane counters before their release.
   If PlaneFrameGetStats(@planeFrame, @visplanes, @findCalls, @findReuse,
@@ -1233,6 +1244,11 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                         @markCeilingCalls, @markFloorCalls, @markCeilingBands,
                         @markFloorBands, @skyVisplanes, @planeFrameAllocCount) = #False
     failureText = "PlaneRenderFrame plane-frame statistics read failed: " + PlanesLastError()
+    Goto PlaneRenderFailure
+  EndIf
+  If PlaneFrameGetClipStats(@planeFrame, @clipMinValue, @clipMaxValue,
+                               @clipValueCount) = #False
+    failureText = "PlaneRenderFrame clip statistics read failed: " + PlanesLastError()
     Goto PlaneRenderFailure
   EndIf
   If PlaneTimelineGetStats(@timeline, @timelineVisits, @timelineEvents,
@@ -1274,8 +1290,9 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     failureText = "PlaneRenderFrame coverage audit failed: " + PlaneRenderLastError()
     Goto PlaneRenderFailure
   EndIf
-  If wallCoveredPixels <> wallTally\DrawnPixels
+  If wallCoveredPixels + wallSourceOverlaps <> wallTally\DrawnPixels
     failureText = "PlaneRenderFrame wall coverage count " + Str(wallCoveredPixels) +
+                  " plus closed-door source overlaps " + Str(wallSourceOverlaps) +
                   " disagrees with painted wall pixels " + Str(wallTally\DrawnPixels) + "."
     Goto PlaneRenderFailure
   EndIf
@@ -1517,6 +1534,9 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   *Result\MarkFloorCalls = markFloorCalls
   *Result\MarkCeilingBands = markCeilingBands
   *Result\MarkFloorBands = markFloorBands
+  *Result\ClipMinValue = clipMinValue
+  *Result\ClipMaxValue = clipMaxValue
+  *Result\ClipValueCount = clipValueCount
   *Result\TimelineVisits = timelineVisits
   *Result\TimelineEvents = timelineEvents
   *Result\ZeroSpanVisits = zeroSpanVisits
@@ -1543,6 +1563,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   *Result\WallUncoveredTexels = wallTally\UncoveredTexels
   *Result\WallShortHeightFallbacks = wallTally\ShortHeightFallbacks
   *Result\WallCoveredPixels = wallCoveredPixels
+  *Result\WallSourceOverlaps = wallSourceOverlaps
   *Result\NonZeroBytes = nonzeroBytes
   *Result\ZeroBytes = zeroBytes
   *Result\ComposedTextures = cacheCount

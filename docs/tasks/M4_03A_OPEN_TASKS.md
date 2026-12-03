@@ -1,15 +1,38 @@
 # M4-03a open tasks — pre-existing plane/visibility defects and clamp backlog
 
-Status: **OPEN / NOT STARTED**. This file records evidence and a proposed order
-only. No production algorithm was changed for this backlog, and M4-03a/M4-04
-must not start without explicit owner authorization.
+Status: **RESOLVED IN WORKING TREE / AWAITING OWNER ACCEPTANCE (2026-12-03)**.
+M4-03a was explicitly authorized by the owner and implemented without a
+commit/tag/push. The four confirmed defects are fixed, the live-vs-stale clip
+chronology is corrected, the E1M6 clamps are independently classified, and a
+permanent 288-scenario owner sweep passes. M4-04 remains blocked until the owner
+accepts and commits M4-03/M4-03a.
 
-## 1. Confirmed pre-existing defects
+## 0. Outcome summary
 
-All four reproduce on the clean M4-02 commit `48e4ace` as well as on the current
-M4-03 working tree, with the same camera, subsector/sector and messages.
-Reproduction harness: `build/m4_audit_diag.pb` (ignored local tool), built in
-both trees; command form:
+- D1 E3M2 h0: PASS — checked offscreen logical clip domain; offscreen bands are
+  suppressed/counted, not rejected or fabricated.
+- D2 E4M3 h0, D3 E4M3 $20000000, D4 E4M8 $60000000: PASS — closed-door tiers are
+  the only permitted source-ordered plane-over-wall overwrite; 3/4/1 pixels
+  respectively. Ordinary overlaps remain fatal.
+- E4M7 map load: PASS — genuine trailing garbage after a '-' sidedef sentinel is
+  ignored as vanilla does.
+- E1M6 default view: 40 out-of-post samples all belong to the same direct-post
+  `&127` padding class; bounded clamp retained and counted. Heading 0 has 0.
+- Permanent owner sweep: 36 maps x 8 headings = 288/288 successful, deterministic.
+- Audited source overlaps: E4M3 h0 x87/y119-121 (3), E4M3 $20000000
+  x219-220/y119-120 (4), E4M8 $60000000 x44/y109 (1); each is a closed-door
+  top tier overwritten by the same span's markfloor plane via `R_DrawPlanes`.
+- Sweep clip values min=-4/max=200 (633,978 observations); maxima spans 210,
+  visplanes 69, drawsegs 210, opening cells 1,763, drawseg bytes 33,844.
+- GUI full client-RGB vs software nearest RGBA comparison: **NOT RUN**.
+- No version change, no M4-04 work, no commit/tag/push.
+
+## 1. Confirmed pre-existing defects (historical baseline)
+
+All four reproduced on the clean M4-02 commit `48e4ace` as well as on the
+accepted M4-03 baseline HEAD `92cf057`, with the same camera, subsector/sector
+and messages. Reproduction harness was the ignored local
+`build/m4_audit_diag.pb`; cameras below are unchanged by the fix.
 
 ```powershell
 .\build\m4_audit_diag.exe "data/DOOM.WAD" <ExMy> <heading_raw>
@@ -79,18 +102,28 @@ clamp occurrences** (`out-of-post samples 40`) with:
 - outside-overlay differences `0`.
 
 This is a bounded safety clamp in direct raw-PATCH `&127` sampling, not a crash
-or overlay leak. It must be evaluated against pinned source padding/adjacent
-memory behavior before any policy change. The DI04 heading-0 bounded view has
-`0` clamps; do not generalize that value to the default player-start view.
+or overlay leak. The DI04 heading-0 bounded view has `0` clamps; do not generalize
+that value to the default player-start view.
 
-## 3. Proposed M4-03a order (owner authorization required)
+**Resolution:** all 40 occurrences were replayed from captured drawseg columns and
+independently parsed raw PATCH posts. They are one class: texture 10, post 2,
+`topdelta=55`, `length=9`, `scale=40960`, `iscale=104857`, `texturemid=1507328`,
+row 120, `frac=-12`, signed pre-mask `-1`, masked `&127=127`, delta 118. Pinned
+`R_DrawColumn` would read 118 bytes beyond the 9-byte payload; the bounded clamp
+to payload[8] is retained and counted. RR05 independently reproduces 0/40 counts
+for heading 0/default. No padding/adjacent-memory behavior is claimed stable.
 
-1. Reproduce D1-D4 with an added deterministic regression fixture per camera.
-2. Instrument the plane clip/coverage boundary and compare the update order with
-   pinned `R_StoreWallRange`/`R_RenderSegLoop`/`R_DrawPlanes`.
-3. Fix one defect at a time in `PlaneFill`/`Planes`/`PlaneDraw`; no masked/drawseg
-   algorithm rewrite unless the evidence proves M4-03 involvement.
-4. Evaluate the 40 E1M6 clamps against raw PATCH post padding; keep the bounded
-   behavior unless a source-exact, safe replacement is proven.
-5. Rerun the full regression and update totals; keep all frozen expected values
-   unless a genuine pre-existing defect is deliberately accepted by the owner.
+## 3. Completed M4-03a order
+
+1. Reproduced D1-D4 on the accepted baseline and added deterministic synthetic
+   fixtures plus owner replay RR01-RR04.
+2. Traced the plane clip/coverage boundary against pinned `R_StoreWallRange`,
+   `R_RenderSegLoop` and `R_DrawPlanes`; proved D1 is an offscreen clip-domain
+   issue and D2-D4 are source-legal closed-door upper-tier/floor-band overwrites.
+3. Corrected the checked clip domain and the closed-door coverage policy without
+   removing any ordinary overlap check. Shared the live lower-tier ceiling
+   chronology across dry, debug, textured and drawseg paths.
+4. Classified all 40 E1M6 clamps as the same direct raw-PATCH `&127` padding
+   class; retained the bounded clamp and documented the source deviation.
+5. Reran the full regression, added the 288-scenario sweep, and preserved every
+   frozen expected value and owner hash. No golden fixture was rebaselined.

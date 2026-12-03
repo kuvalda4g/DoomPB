@@ -136,7 +136,8 @@ Procedure.i WallTextureDrawColumn(*FrameBuffer.FrameBuffer,
                                   LightNum.l, ScaleIndex.l,
                                   *PixelCount.Long, *Samples.Long,
                                   *Uncovered.Long, *ShortFallbacks.Long,
-                                   *Coverage.Byte = 0)
+                                   *Coverage.Byte = 0,
+                                   CoverageValue.l = #WALLDRAW_CoverageWall)
   Protected wrapped.l = 0
   Protected frac.l = 0
   Protected row.l
@@ -236,7 +237,7 @@ Procedure.i WallTextureDrawColumn(*FrameBuffer.FrameBuffer,
     EndIf
     PokeA(*FrameBuffer\Pixels + planeOffset, mappedIndex)
     If *Coverage <> 0
-      PokeA(*Coverage + planeOffset, 1)
+      PokeA(*Coverage + planeOffset, CoverageValue)
     EndIf
     localSamples + 1
     If opaque = 0
@@ -332,6 +333,13 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
   Protected *midImage.TextureImage = 0
   Protected *topImage.TextureImage = 0
   Protected *bottomImage.TextureImage = 0
+  Protected topCoverage.l = #WALLDRAW_CoverageWall
+  Protected bottomCoverage.l = #WALLDRAW_CoverageWall
+
+  If *Plan\ClosedDoor <> 0
+    topCoverage = #WALLDRAW_CoverageClosedTop
+    bottomCoverage = #WALLDRAW_CoverageClosedBottom
+  EndIf
 
   TexturedWallDrawSetError("")
   If *FrameBuffer = 0 Or *FrameBuffer\Magic <> #FRAMEBUFFER_Magic
@@ -532,7 +540,7 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
                                                *TexturePlan\TopTextureMid, iScale,
                                                *TexturePlan\LightNum, scaleIndex,
                                                @pixelCount, @samples, @uncovered,
-                                               @fallbacks, *Coverage)
+                                               @fallbacks, *Coverage, topCoverage)
           If rangeOutcome = #WALLTEXDRAW_RangeError
             ProcedureReturn #False
           ElseIf rangeOutcome = #WALLTEXDRAW_RangeOutOfFrame
@@ -554,6 +562,10 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
         PokeL(*Clip\Ceiling + column * SizeOf(Long), yl - 1)
       EndIf
 
+      ; r_segs.c R_RenderSegLoop bottom tier re-reads ceilingclip[rw_x] after
+      ; the upper/mark-only branch. Never keep a stale pre-column snapshot here.
+      ceilClip = PeekL(*Clip\Ceiling + column * SizeOf(Long))
+
       If *Plan\BottomTier <> 0
         mid = WallPixLowToY(pixLowCurrent)
         pixLowCurrent = WallFixedAddLow(pixLowCurrent, *Plan\PixLowStep)
@@ -573,7 +585,7 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
                                                *TexturePlan\BottomTextureMid, iScale,
                                                *TexturePlan\LightNum, scaleIndex,
                                                @pixelCount, @samples, @uncovered,
-                                               @fallbacks, *Coverage)
+                                               @fallbacks, *Coverage, bottomCoverage)
           If rangeOutcome = #WALLTEXDRAW_RangeError
             ProcedureReturn #False
           ElseIf rangeOutcome = #WALLTEXDRAW_RangeOutOfFrame

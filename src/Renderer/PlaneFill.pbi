@@ -25,13 +25,11 @@
 ; interpolation fields and tier flags, exactly the plan the wall rasterizer will
 ; use later. Plane row values are stored by Planes.pbi with guarded bands.
 ;
-; Clip history compatibility: this helper mirrors the accepted M3-05/M3-06
-; pre-column ceilingclip/floorclip snapshot for the lower tier clamp. That is an
-; intentional documented difference from the C `R_RenderSegLoop` live array re-read
-; after a top-tier ceilingclip mutation: the existing M3 wall rasterizer (and its
-; frozen frame hashes) uses that snapshot, and the plane-capture clip history must
-; be the same authority so later plane bands stay disjoint from painted wall
-; pixels. Plane marks themselves occur before any clip mutation, as in C.
+; Clip history compatibility: R_MarkCeiling/R_MarkFloor use the pre-tier clip
+; snapshot exactly as C does, while the lower-tier clamp re-reads the live
+; ceilingclip after the upper/mark-only branch, matching R_RenderSegLoop. The
+; accepted M3-05/M3-06 debug/textured rasterizers now use the same live rule; the
+; dry pass and the real wall pass therefore share one clip chronology.
 ;
 ; Ownership: caller-owned PlaneFrame and WallVerticalClip; *CeilingHandle/
 ; *FloorHandle are mutable numeric handle slots in frame record order. Tally is
@@ -101,6 +99,21 @@ EndProcedure
 ; Dry R_RenderSegLoop plane capture for one WallSpanPlan. Mutates the same
 ; WallVerticalClip that the later wall rasterizer restores from a fresh Begin,
 ; producing byte-identical clip history and plane row bands. No *FrameBuffer.
+
+Procedure PlaneFillTrackClip(*Frame.PlaneFrame, Value.l)
+  If *Frame = 0
+    ProcedureReturn
+  EndIf
+  If *Frame\ClipValueCount = 0
+    *Frame\ClipMinValue = Value
+    *Frame\ClipMaxValue = Value
+  ElseIf Value < *Frame\ClipMinValue
+    *Frame\ClipMinValue = Value
+  ElseIf Value > *Frame\ClipMaxValue
+    *Frame\ClipMaxValue = Value
+  EndIf
+  *Frame\ClipValueCount + 1
+EndProcedure
 Procedure.i PlaneFillSpan(*Frame.PlaneFrame, *Plan.WallSpanPlan,
                           *CeilingHandle.Long, *FloorHandle.Long,
                           *Clip.WallVerticalClip, *Tally.PlaneFillTally)
@@ -224,6 +237,8 @@ Procedure.i PlaneFillSpan(*Frame.PlaneFrame, *Plan.WallSpanPlan,
     clippedThis = #False
     ceilClip = PeekL(*Clip\Ceiling + column * SizeOf(Long))
     floorClip = PeekL(*Clip\Floor + column * SizeOf(Long))
+    PlaneFillTrackClip(*Frame, ceilClip)
+    PlaneFillTrackClip(*Frame, floorClip)
 
     yl = WallTopEdgeFromFrac(topFracCurrent)
     If yl < ceilClip + 1
@@ -264,6 +279,8 @@ Procedure.i PlaneFillSpan(*Frame.PlaneFrame, *Plan.WallSpanPlan,
       localMiddleClosedColumns + 1
       PokeL(*Clip\Ceiling + column * SizeOf(Long), #PLANE_ViewHeight)
       PokeL(*Clip\Floor + column * SizeOf(Long), -1)
+      PlaneFillTrackClip(*Frame, #PLANE_ViewHeight)
+      PlaneFillTrackClip(*Frame, -1)
     Else
       If *Plan\TopTier <> 0
         mid = WallPixHighToY(pixHighCurrent)
@@ -275,13 +292,21 @@ Procedure.i PlaneFillSpan(*Frame.PlaneFrame, *Plan.WallSpanPlan,
         localTopTierColumns + 1
         If mid >= yl
           PokeL(*Clip\Ceiling + column * SizeOf(Long), mid)
+          PlaneFillTrackClip(*Frame, mid)
         Else
           PokeL(*Clip\Ceiling + column * SizeOf(Long), yl - 1)
+          PlaneFillTrackClip(*Frame, yl - 1)
         EndIf
       ElseIf *Plan\MarkCeiling <> 0
         localMarkOnlyCeiling + 1
         PokeL(*Clip\Ceiling + column * SizeOf(Long), yl - 1)
+        PlaneFillTrackClip(*Frame, yl - 1)
       EndIf
+
+      ; Source bottom tier reads the live ceilingclip after the upper/mark-only
+      ; branch. The pre-column snapshot is retained only for the R_MarkCeiling
+      ; band, which is computed above before any clip mutation.
+      ceilClip = PeekL(*Clip\Ceiling + column * SizeOf(Long))
 
       If *Plan\BottomTier <> 0
         mid = WallPixLowToY(pixLowCurrent)
@@ -293,12 +318,15 @@ Procedure.i PlaneFillSpan(*Frame.PlaneFrame, *Plan.WallSpanPlan,
         localBottomTierColumns + 1
         If mid <= yh
           PokeL(*Clip\Floor + column * SizeOf(Long), mid)
+          PlaneFillTrackClip(*Frame, mid)
         Else
           PokeL(*Clip\Floor + column * SizeOf(Long), yh + 1)
+          PlaneFillTrackClip(*Frame, yh + 1)
         EndIf
       ElseIf *Plan\MarkFloor <> 0
         localMarkOnlyFloor + 1
         PokeL(*Clip\Floor + column * SizeOf(Long), yh + 1)
+        PlaneFillTrackClip(*Frame, yh + 1)
       EndIf
     EndIf
 

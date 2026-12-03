@@ -435,6 +435,12 @@ def span_kind(scene, seg):
     front = scene["sectors"][front_sector]
     back = scene["sectors"][back_sector]
     if back["ceiling"] <= front["floor"] or back["floor"] >= front["ceiling"]:
+        # Production still draws a two-sided closed door's tiers from the back
+        # sector while clipping it as solid. The correctness oracle can opt in
+        # to PASS clipping for isolated closed-door scenes; frozen scenes keep
+        # their historical SOLID classification.
+        if scene.get("closed_door_two_sided"):
+            return "PASS"
         return "SOLID"
     if back["ceiling"] != front["ceiling"] or back["floor"] != front["floor"]:
         return "PASS"

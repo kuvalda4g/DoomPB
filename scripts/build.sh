@@ -55,13 +55,17 @@ SKY_IWAD_TEST_BUILD=0
 MASKED_TEST_BUILD=0
 MASKED_INTEGRATION_TEST_BUILD=0
 MASKED_IWAD_TEST_BUILD=0
+RENDERER_CORRECTNESS_TEST_BUILD=0
+RENDERER_CORRECTNESS_INTEGRATION_TEST_BUILD=0
+RENDERER_REPLAY_IWAD_TEST_BUILD=0
+RENDERER_SWEEP_IWAD_TEST_BUILD=0
 M3_RELEASE_TEST_BUILD=0
 M3_RELEASE_IWAD_TEST_BUILD=0
 M3_RELEASE_BENCHMARK_BUILD=0
 
 usage() {
     cat <<'EOF'
-Usage: build.sh [--check | --test | --lump-test | --graphics-test | --display-test | --resource-test | --texture-def-test | --composite-test | --flat-sprite-test | --map-types-test | --map-loader-test | --integration-test | --fixed-test | --fixed-iwad-test | --geometry-test | --geometry-integration-test | --geometry-iwad-test | --bsp-test | --bsp-integration-test | --bsp-iwad-test | --wall-clipping-test | --wall-clipping-integration-test | --wall-clipping-iwad-test | --wall-projection-test | --wall-render-integration-test | --wall-render-iwad-test | --wall-texture-test | --wall-texture-integration-test | --wall-texture-iwad-test | --plane-test | --plane-integration-test | --plane-iwad-test | --sky-test | --sky-integration-test | --sky-iwad-test | --masked-test | --masked-integration-test | --masked-iwad-test | --m3-release-test | --m3-release-iwad-test | --m3-release-benchmark] [--help]
+Usage: build.sh [--check | --test | --lump-test | --graphics-test | --display-test | --resource-test | --texture-def-test | --composite-test | --flat-sprite-test | --map-types-test | --map-loader-test | --integration-test | --fixed-test | --fixed-iwad-test | --geometry-test | --geometry-integration-test | --geometry-iwad-test | --bsp-test | --bsp-integration-test | --bsp-iwad-test | --wall-clipping-test | --wall-clipping-integration-test | --wall-clipping-iwad-test | --wall-projection-test | --wall-render-integration-test | --wall-render-iwad-test | --wall-texture-test | --wall-texture-integration-test | --wall-texture-iwad-test | --plane-test | --plane-integration-test | --plane-iwad-test | --sky-test | --sky-integration-test | --sky-iwad-test | --masked-test | --masked-integration-test | --masked-iwad-test | --renderer-correctness-test | --renderer-correctness-integration-test | --renderer-replay-iwad-test | --renderer-sweep-iwad-test | --m3-release-test | --m3-release-iwad-test | --m3-release-benchmark] [--help]
 
   (no option)   Syntax-check and build build/DoomPB.
   -k, --check   Run the PureBasic syntax check only.
@@ -322,6 +326,18 @@ while [ $# -gt 0 ]; do
         --masked-iwad-test)
             MASKED_IWAD_TEST_BUILD=1
             ;;
+        --renderer-correctness-test)
+            RENDERER_CORRECTNESS_TEST_BUILD=1
+            ;;
+        --renderer-correctness-integration-test)
+            RENDERER_CORRECTNESS_INTEGRATION_TEST_BUILD=1
+            ;;
+        --renderer-replay-iwad-test)
+            RENDERER_REPLAY_IWAD_TEST_BUILD=1
+            ;;
+        --renderer-sweep-iwad-test)
+            RENDERER_SWEEP_IWAD_TEST_BUILD=1
+            ;;
         --m3-release-test)
             M3_RELEASE_TEST_BUILD=1
             ;;
@@ -346,7 +362,7 @@ done
 
 [ -f "${SOURCE_FILE}" ] || fail "source file not found: ${SOURCE_FILE}"
 
-selected_targets=$((TEST_BUILD + LUMP_TEST_BUILD + GRAPHICS_TEST_BUILD + DISPLAY_TEST_BUILD + RESOURCE_TEST_BUILD + TEXTURE_DEF_TEST_BUILD + COMPOSITE_TEST_BUILD + FLAT_SPRITE_TEST_BUILD + MAP_TYPES_TEST_BUILD + MAP_LOADER_TEST_BUILD + INTEGRATION_TEST_BUILD + FIXED_TEST_BUILD + FIXED_IWAD_TEST_BUILD + GEOMETRY_TEST_BUILD + GEOMETRY_INTEGRATION_TEST_BUILD + GEOMETRY_IWAD_TEST_BUILD + BSP_TEST_BUILD + BSP_INTEGRATION_TEST_BUILD + BSP_IWAD_TEST_BUILD + WALL_CLIPPING_TEST_BUILD + WALL_CLIPPING_INTEGRATION_TEST_BUILD + WALL_CLIPPING_IWAD_TEST_BUILD + WALL_PROJECTION_TEST_BUILD + WALL_RENDER_INTEGRATION_TEST_BUILD + WALL_RENDER_IWAD_TEST_BUILD + WALL_TEXTURE_TEST_BUILD + WALL_TEXTURE_INTEGRATION_TEST_BUILD + WALL_TEXTURE_IWAD_TEST_BUILD + PLANE_TEST_BUILD + PLANE_INTEGRATION_TEST_BUILD + PLANE_IWAD_TEST_BUILD + SKY_TEST_BUILD + SKY_INTEGRATION_TEST_BUILD + SKY_IWAD_TEST_BUILD + MASKED_TEST_BUILD + MASKED_INTEGRATION_TEST_BUILD + MASKED_IWAD_TEST_BUILD + M3_RELEASE_TEST_BUILD + M3_RELEASE_IWAD_TEST_BUILD + M3_RELEASE_BENCHMARK_BUILD))
+selected_targets=$((TEST_BUILD + LUMP_TEST_BUILD + GRAPHICS_TEST_BUILD + DISPLAY_TEST_BUILD + RESOURCE_TEST_BUILD + TEXTURE_DEF_TEST_BUILD + COMPOSITE_TEST_BUILD + FLAT_SPRITE_TEST_BUILD + MAP_TYPES_TEST_BUILD + MAP_LOADER_TEST_BUILD + INTEGRATION_TEST_BUILD + FIXED_TEST_BUILD + FIXED_IWAD_TEST_BUILD + GEOMETRY_TEST_BUILD + GEOMETRY_INTEGRATION_TEST_BUILD + GEOMETRY_IWAD_TEST_BUILD + BSP_TEST_BUILD + BSP_INTEGRATION_TEST_BUILD + BSP_IWAD_TEST_BUILD + WALL_CLIPPING_TEST_BUILD + WALL_CLIPPING_INTEGRATION_TEST_BUILD + WALL_CLIPPING_IWAD_TEST_BUILD + WALL_PROJECTION_TEST_BUILD + WALL_RENDER_INTEGRATION_TEST_BUILD + WALL_RENDER_IWAD_TEST_BUILD + WALL_TEXTURE_TEST_BUILD + WALL_TEXTURE_INTEGRATION_TEST_BUILD + WALL_TEXTURE_IWAD_TEST_BUILD + PLANE_TEST_BUILD + PLANE_INTEGRATION_TEST_BUILD + PLANE_IWAD_TEST_BUILD + SKY_TEST_BUILD + SKY_INTEGRATION_TEST_BUILD + SKY_IWAD_TEST_BUILD + MASKED_TEST_BUILD + MASKED_INTEGRATION_TEST_BUILD + MASKED_IWAD_TEST_BUILD + RENDERER_CORRECTNESS_TEST_BUILD + RENDERER_CORRECTNESS_INTEGRATION_TEST_BUILD + RENDERER_REPLAY_IWAD_TEST_BUILD + RENDERER_SWEEP_IWAD_TEST_BUILD + M3_RELEASE_TEST_BUILD + M3_RELEASE_IWAD_TEST_BUILD + M3_RELEASE_BENCHMARK_BUILD))
 if [ "${selected_targets}" -gt 1 ]; then
     fail 'test targets select different programs; choose one.'
 fi
@@ -390,6 +406,30 @@ fi
 if [ "${MASKED_IWAD_TEST_BUILD}" -eq 1 ]; then
     SOURCE_FILE="${REPO_ROOT}/tests/integration/m4_masked_iwad_tests.pb"
     OUTPUT_FILE="${BUILD_DIR}/DoomPB-M4MaskedIwadTests"
+    [ -f "${SOURCE_FILE}" ] || fail "source file not found: ${SOURCE_FILE}"
+fi
+
+if [ "${RENDERER_CORRECTNESS_TEST_BUILD}" -eq 1 ]; then
+    SOURCE_FILE="${REPO_ROOT}/tests/unit/renderer_correctness_tests.pb"
+    OUTPUT_FILE="${BUILD_DIR}/DoomPB-RendererCorrectnessTests"
+    [ -f "${SOURCE_FILE}" ] || fail "source file not found: ${SOURCE_FILE}"
+fi
+
+if [ "${RENDERER_CORRECTNESS_INTEGRATION_TEST_BUILD}" -eq 1 ]; then
+    SOURCE_FILE="${REPO_ROOT}/tests/integration/m4_renderer_correctness_tests.pb"
+    OUTPUT_FILE="${BUILD_DIR}/DoomPB-M4RendererCorrectnessTests"
+    [ -f "${SOURCE_FILE}" ] || fail "source file not found: ${SOURCE_FILE}"
+fi
+
+if [ "${RENDERER_REPLAY_IWAD_TEST_BUILD}" -eq 1 ]; then
+    SOURCE_FILE="${REPO_ROOT}/tests/integration/m4_renderer_replay_iwad_tests.pb"
+    OUTPUT_FILE="${BUILD_DIR}/DoomPB-M4RendererReplayIwadTests"
+    [ -f "${SOURCE_FILE}" ] || fail "source file not found: ${SOURCE_FILE}"
+fi
+
+if [ "${RENDERER_SWEEP_IWAD_TEST_BUILD}" -eq 1 ]; then
+    SOURCE_FILE="${REPO_ROOT}/tests/integration/m4_renderer_sweep_iwad_tests.pb"
+    OUTPUT_FILE="${BUILD_DIR}/DoomPB-M4RendererSweepIwadTests"
     [ -f "${SOURCE_FILE}" ] || fail "source file not found: ${SOURCE_FILE}"
 fi
 

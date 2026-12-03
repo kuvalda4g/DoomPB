@@ -35,6 +35,11 @@
     unit suite), -MaskedIntegrationTest (DI01-DI03 synthetic masked frames) and
     -MaskedIwadTest (optional DI04 owner-IWAD masked overlay).
 
+    M4-03a correctness targets are -RendererCorrectnessTest (RC01-RC18),
+    -RendererCorrectnessIntegrationTest (RI01-RI03), -RendererReplayIwadTest
+    (optional RR01-RR05 owner replay) and -RendererSweepIwadTest (optional
+    36-map x 8-heading headless owner sweep).
+
 .PARAMETER Check
     Run only the PureBasic syntax check; no executable is produced.
 
@@ -335,6 +340,10 @@ param(
     [switch]$MaskedTest,
     [switch]$MaskedIntegrationTest,
     [switch]$MaskedIwadTest,
+    [switch]$RendererCorrectnessTest,
+    [switch]$RendererCorrectnessIntegrationTest,
+    [switch]$RendererReplayIwadTest,
+    [switch]$RendererSweepIwadTest,
     [switch]$M3ReleaseTest,
     [switch]$M3ReleaseIwadTest,
     [switch]$M3ReleaseBenchmark,
@@ -385,6 +394,10 @@ if ($SkyIwadTest) { $selectedTargets++ }
 if ($MaskedTest) { $selectedTargets++ }
 if ($MaskedIntegrationTest) { $selectedTargets++ }
 if ($MaskedIwadTest) { $selectedTargets++ }
+if ($RendererCorrectnessTest) { $selectedTargets++ }
+if ($RendererCorrectnessIntegrationTest) { $selectedTargets++ }
+if ($RendererReplayIwadTest) { $selectedTargets++ }
+if ($RendererSweepIwadTest) { $selectedTargets++ }
 if ($M3ReleaseTest) { $selectedTargets++ }
 if ($M3ReleaseIwadTest) { $selectedTargets++ }
 if ($M3ReleaseBenchmark) { $selectedTargets++ }
@@ -420,6 +433,18 @@ if ($PlaneIwadTest) {
 } elseif ($PlaneTest) {
     $sourceFile = Join-Path $repoRoot 'tests\unit\plane_render_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-PlaneRenderTests.exe'
+} elseif ($RendererCorrectnessTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\unit\renderer_correctness_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-RendererCorrectnessTests.exe'
+} elseif ($RendererCorrectnessIntegrationTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_renderer_correctness_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4RendererCorrectnessTests.exe'
+} elseif ($RendererReplayIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_renderer_replay_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4RendererReplayIwadTests.exe'
+} elseif ($RendererSweepIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_renderer_sweep_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4RendererSweepIwadTests.exe'
 } elseif ($M3ReleaseTest) {
     $sourceFile = Join-Path $repoRoot 'tests\integration\m3_release_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M3ReleaseTests.exe'

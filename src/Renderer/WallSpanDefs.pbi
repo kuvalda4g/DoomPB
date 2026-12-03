@@ -24,6 +24,16 @@ CompilerIf Defined(DOOMPB_WALLSPANDEFS_PBI, #PB_Constant) = 0
 #WALL_KIND_SOLID = 0
 #WALL_KIND_PASS = 1
 
+; Explicit base-coverage codes shared by the textured wall pass, the plane audit
+; and the masked base classification. 1 is ordinary wall geometry; 2/3 identify
+; closed-door top/bottom tiers whose source tier may legally extend across the
+; span's own marked opposite plane band. R_DrawPlanes owns those rows later.
+#WALLCOVER_None         = 0
+#WALLCOVER_Wall         = 1
+#WALLCOVER_ClosedTop    = 2
+#WALLCOVER_ClosedBottom = 3
+
+
 Structure WallSpan
   Subsector.l
   Seg.l

@@ -100,6 +100,8 @@ Structure PlaneDrawTally
   CeilingVisplanes.l
   FloorPixels.l
   CeilingPixels.l
+  ; Closed-door source-legal wall/plane overlaps (see WallSpanDefs coverage codes).
+  SourceWallOverlaps.l
   ; M4-02 sky-mode extension. These stay zero in legacy --show-planes mode.
   SkyMarkedBands.l
   SkyMarkedPixels.l
@@ -165,6 +167,7 @@ Structure PlaneDrawContext
   PlaneIndex.l
   PlaneHeight.l
   LightNum.l
+  PlaneIsFloor.l
 EndStructure
 
 Global gPlaneDraw_LastError.s = ""
@@ -530,7 +533,8 @@ Procedure.i PlaneDrawOneSpan(*Target.FrameBuffer, *Coverage.Byte,
                              *Params.PlaneMapParams, Row.l,
                              FirstX.l, LastX.l, *Tally.PlaneDrawTally,
                              *Pixels.Long, *SkyCoverage.Byte = 0,
-                             *PlaneCoverage.Byte = 0)
+                             *PlaneCoverage.Byte = 0,
+                             AllowedWallCode.l = #WALLCOVER_None)
   Protected rowWidth.l
   Protected pixel.l
   Protected count.l
@@ -632,13 +636,24 @@ Procedure.i PlaneDrawOneSpan(*Target.FrameBuffer, *Coverage.Byte,
     EndIf
     coverageValue = PeekA(*Coverage + destinationOffset.q)
     If coverageValue <> 0
-      If coverageValue <> 1
-        PlaneDrawSetError("Plane span draw: wall coverage byte is not 0/1.")
+      If coverageValue = AllowedWallCode And AllowedWallCode <> #WALLCOVER_None
+        ; Source-legal closed-door tier/plane overlap: R_DrawPlanes runs after
+        ; the wall pass, so the regular plane owns the final pixel. Clear the
+        ; wall coverage mark for the disjoint base-layer accounting and count
+        ; the source-ordered overwrite explicitly.
+        *Tally\SourceWallOverlaps + 1
+        PokeA(*Coverage + destinationOffset.q, #WALLCOVER_None)
+      Else
+        If coverageValue <> #WALLCOVER_Wall And
+           coverageValue <> #WALLCOVER_ClosedTop And
+           coverageValue <> #WALLCOVER_ClosedBottom
+          PlaneDrawSetError("Plane span draw: wall coverage byte is not a recognized code.")
+          ProcedureReturn #False
+        EndIf
+        PlaneDrawSetError("Plane span draw: explicit wall coverage overlap at x=" +
+                          Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
         ProcedureReturn #False
       EndIf
-      PlaneDrawSetError("Plane span draw: explicit wall coverage overlap at x=" +
-                        Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
-      ProcedureReturn #False
     EndIf
     If *SkyCoverage <> 0
       coverageValue = PeekA(*SkyCoverage + destinationOffset.q)
@@ -685,6 +700,7 @@ Procedure.i PlaneDrawRowSpan(*Context.PlaneDrawContext, Row.l,
   Protected *tally.PlaneDrawTally
   Protected *trace.PlaneSpanTrace
   Protected pixels.l = 0
+  Protected allowedWallCode.l = #WALLCOVER_None
 
   PlaneDrawSetError("")
   If PlaneDrawContextIsValid(*Context) = #False
@@ -720,6 +736,13 @@ Procedure.i PlaneDrawRowSpan(*Context.PlaneDrawContext, Row.l,
     PlaneDrawSetError("Plane row span: private tally is not initialized.")
     ProcedureReturn #False
   EndIf
+  ; A closed-door upper tier legally extends across its own marked floor band;
+  ; a closed-door lower tier can extend across its own marked ceiling band.
+  If *Context\PlaneIsFloor <> 0
+    allowedWallCode = #WALLCOVER_ClosedTop
+  Else
+    allowedWallCode = #WALLCOVER_ClosedBottom
+  EndIf
   *tally\PlaneSpans + 1
   *tally\ClosedRows + 1
   If params\CacheHit <> 0
@@ -730,7 +753,8 @@ Procedure.i PlaneDrawRowSpan(*Context.PlaneDrawContext, Row.l,
 
   If PlaneDrawOneSpan(*target, *coverage, *image, *colormap, @params, Row,
                       FirstX, LastX, *tally, @pixels,
-                      *Context\SkyCoverage, *Context\PlaneCoverage) = #False
+                      *Context\SkyCoverage, *Context\PlaneCoverage,
+                      allowedWallCode) = #False
     ProcedureReturn #False
   EndIf
   *tally\PlanePixels + pixels
@@ -1148,6 +1172,7 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
     context\PlaneIndex = planeIndex
     context\PlaneHeight = planeHeight
     context\LightNum = lightNum
+    context\PlaneIsFloor = Bool(planeIsFloor)
 
     planePixelsBefore = workTally\PlanePixels
     stopX = maxX + 1
@@ -1204,6 +1229,7 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
   *Tally\CeilingVisplanes = workTally\CeilingVisplanes
   *Tally\FloorPixels = workTally\FloorPixels
   *Tally\CeilingPixels = workTally\CeilingPixels
+  *Tally\SourceWallOverlaps = workTally\SourceWallOverlaps
   If skyEnabled
     *Tally\SkyMarkedBands = skyTally\MarkedBands
     *Tally\SkyMarkedPixels = skyTally\MarkedPixels

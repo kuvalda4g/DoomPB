@@ -1195,11 +1195,17 @@ Procedure TestL48ResourceSentinel()
 
   BuildDefaultMap()
   PutName8(gLump(3), 4, "WALL")
+  ; Real 1.9 WADs leave editor garbage after a leading '-' sentinel; vanilla
+  ; ignores the remaining seven bytes.
+  PokeA(gLump(3) + 12, Asc("-"))
+  PokeA(gLump(3) + 13, Asc("?"))
+  PokeA(gLump(3) + 14, 4)
   WriteMapWad("l48.wad")
   OpenMapWad("l48.wad")
   Check(Bool(MapLevelLoad("E1M1", @level)), "map loads")
   Check(Bool(MakeWallTextureCatalog(@catalog)), "synthetic texture catalog builds")
   Check(Bool(MapLevelValidateResources(@level, 0, @catalog)), "WALL found and - slots skipped")
+
   TextureCatalogReset(@catalog)
   MapLevelReset(@level)
   CloseAndDelete("l48.wad")

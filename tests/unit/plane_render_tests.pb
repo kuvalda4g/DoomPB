@@ -1610,10 +1610,19 @@ Procedure TestPL24()
               stored = 0), "PL24 ceiling bottom clamped below top stores no band")
   Check(Bool(PlaneMarkFloorBand(@frame, planeIndex, 50, 10, 10, 5, @stored) And
               stored = 0), "PL24 floor clamped top > bottom stores no band")
-  Check(Bool(PlaneMarkCeilingBand(@frame, planeIndex, 50, 201, 200, 4, @stored) = #False And
-              FindString(PlanesLastError(), "outside -1..200") > 0),
-        "PL24 out-of-domain clip value explicitly rejected")
-  Check(Bool(frame\MarkCeilingCalls = 1 And frame\MarkFloorCalls = 1 And
+  Check(Bool(PlaneMarkCeilingBand(@frame, planeIndex, 50, 201, 200, 4, @stored) And
+              stored = 0 And frame\OffscreenCeilingBands = 0),
+        "PL24 source-offscreen clip 201 accepted as a closed window, no band")
+  Check(Bool(PlaneMarkCeilingBand(@frame, planeIndex, 51, -5, 200, 0, @stored) And
+              stored = 0 And frame\OffscreenCeilingBands = 1),
+        "PL24 negative offscreen ceiling band suppressed and counted")
+  Check(Bool(PlaneMarkFloorBand(@frame, planeIndex, 52, -10, -5, -8, @stored) And
+              stored = 0 And frame\OffscreenFloorBands = 1),
+        "PL24 negative offscreen floor clip/band suppressed and counted")
+  Check(Bool(PlaneMarkCeilingBand(@frame, planeIndex, 53, #PLANE_ClipDomainMax + 1, 200, 4, @stored) = #False And
+              FindString(PlanesLastError(), "checked logical domain") > 0),
+        "PL24 value outside the checked logical clip domain explicitly rejected")
+  Check(Bool(frame\MarkCeilingCalls = 3 And frame\MarkFloorCalls = 2 And
               frame\MarkCeilingBands = 0 And frame\MarkFloorBands = 0),
         "PL24 valid mark calls counted, zero stored bands")
   PlaneFrameReset(@frame)

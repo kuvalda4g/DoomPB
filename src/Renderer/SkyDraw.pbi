@@ -462,6 +462,7 @@ Procedure.i SkyDrawAuditMasks(*WallCoverage.Byte, *SkyCoverage.Byte,
   Protected planes.l = 0
   Protected skies.l = 0
   Protected overlaps.l = 0
+  Protected wallPresence.l = 0
 
   SkyDrawSetError("")
   If *WallCoverage = 0 Or *SkyCoverage = 0 Or *PlaneCoverage = 0 Or
@@ -474,8 +475,9 @@ Procedure.i SkyDrawAuditMasks(*WallCoverage.Byte, *SkyCoverage.Byte,
     wallValue = PeekA(*WallCoverage + cellIndex)
     skyValue = PeekA(*SkyCoverage + cellIndex)
     planeValue = PeekA(*PlaneCoverage + cellIndex)
-    If wallValue <> 0 And wallValue <> 1
-      SkyDrawSetError("SkyDrawAuditMasks: wall coverage byte is not 0/1 at cell " + Str(cellIndex) + ".")
+    If wallValue <> #WALLCOVER_None And wallValue <> #WALLCOVER_Wall And
+       wallValue <> #WALLCOVER_ClosedTop And wallValue <> #WALLCOVER_ClosedBottom
+      SkyDrawSetError("SkyDrawAuditMasks: wall coverage byte is not a recognized wall code at cell " + Str(cellIndex) + ".")
       ProcedureReturn #False
     EndIf
     If skyValue <> 0 And skyValue <> 1
@@ -486,10 +488,11 @@ Procedure.i SkyDrawAuditMasks(*WallCoverage.Byte, *SkyCoverage.Byte,
       SkyDrawSetError("SkyDrawAuditMasks: plane coverage byte is not 0/1 at cell " + Str(cellIndex) + ".")
       ProcedureReturn #False
     EndIf
-    If wallValue + skyValue + planeValue > 1
+    wallPresence = Bool(wallValue <> #WALLCOVER_None)
+    If wallPresence + skyValue + planeValue > 1
       overlaps + 1
     EndIf
-    If wallValue <> 0
+    If wallPresence <> 0
       walls + 1
     EndIf
     If skyValue <> 0

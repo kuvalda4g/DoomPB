@@ -85,6 +85,13 @@ XIncludeFile "PlaneMapping.pbi"
 #PLANE_MaxBoardBytes = #PLANE_MaxVisplanes * #PLANE_PaddedColumns * 2 * 4
 #PLANE_MaxRecordBytes = 65536
 #PLANE_SkyFlatName = "F_SKY1"
+; Logical vertical-clip domain. Source stores clip rows in signed short arrays,
+; but R_RenderSegLoop legally produces offscreen boundaries well outside the
+; drawable 0..199 range. DoomPB keeps Long clip cells and accepts a checked,
+; wider logical domain; any value outside the drawable range is an empty/closed
+; window boundary, never a pixel row. See docs/PORTING_NOTES.md (M4-03a).
+#PLANE_ClipDomainMin = -1048576
+#PLANE_ClipDomainMax = 1048575
 
 #PLANE_Table_YSlopeOffset = 0
 #PLANE_Table_YSlopeBytes = #PLANE_YSLOPE_Count * 4
@@ -163,6 +170,11 @@ Structure PlaneFrame
   MarkCeilingBands.l
   MarkFloorBands.l
   SkyVisplanes.l
+  OffscreenCeilingBands.l
+  OffscreenFloorBands.l
+  ClipMinValue.l
+  ClipMaxValue.l
+  ClipValueCount.l
   Allocations.l
 EndStructure
 
@@ -1002,9 +1014,10 @@ Procedure.i PlaneMarkCeilingBand(*Frame.PlaneFrame, PlaneIndex.l, X.l,
     PlanesSetError("Plane ceiling mark column is outside 0..319: " + Str(X) + ".")
     ProcedureReturn #False
   EndIf
-  If CeilingClip < -1 Or CeilingClip > #PLANE_ViewHeight Or
-     FloorClip < -1 Or FloorClip > #PLANE_ViewHeight
-    PlanesSetError("Plane ceiling mark clip value is outside -1..200.")
+  If CeilingClip < #PLANE_ClipDomainMin Or CeilingClip > #PLANE_ClipDomainMax Or
+     FloorClip < #PLANE_ClipDomainMin Or FloorClip > #PLANE_ClipDomainMax
+    PlanesSetError("Plane ceiling mark clip value is outside the checked logical domain " +
+                   Str(#PLANE_ClipDomainMin) + ".." + Str(#PLANE_ClipDomainMax) + ".")
     ProcedureReturn #False
   EndIf
 
@@ -1018,9 +1031,12 @@ Procedure.i PlaneMarkCeilingBand(*Frame.PlaneFrame, PlaneIndex.l, X.l,
   If top <= bottom
     If top < 0 Or top > #PLANE_ViewHeight - 1 Or
        bottom < 0 Or bottom > #PLANE_ViewHeight - 1
-      PlanesSetError("Plane ceiling mark produced a non-drawable band: top " + Str(top) +
-                     ", bottom " + Str(bottom) + ".")
-      ProcedureReturn #False
+      ; Source stores these boundaries in byte boards, but every visible row
+      ; intersection is empty. Keep the closed-window semantics and count the
+      ; suppressed offscreen band instead of fabricating a drawable row.
+      *Frame\OffscreenCeilingBands + 1
+      gPlanes_LastError = ""
+      ProcedureReturn #True
     EndIf
     *record = *Frame\Records + Int(PlaneIndex) * SizeOf(PlaneRecord)
     If *record\Top = 0 Or *record\Bottom = 0
@@ -1064,9 +1080,10 @@ Procedure.i PlaneMarkFloorBand(*Frame.PlaneFrame, PlaneIndex.l, X.l,
     PlanesSetError("Plane floor mark column is outside 0..319: " + Str(X) + ".")
     ProcedureReturn #False
   EndIf
-  If CeilingClip < -1 Or CeilingClip > #PLANE_ViewHeight Or
-     FloorClip < -1 Or FloorClip > #PLANE_ViewHeight
-    PlanesSetError("Plane floor mark clip value is outside -1..200.")
+  If CeilingClip < #PLANE_ClipDomainMin Or CeilingClip > #PLANE_ClipDomainMax Or
+     FloorClip < #PLANE_ClipDomainMin Or FloorClip > #PLANE_ClipDomainMax
+    PlanesSetError("Plane floor mark clip value is outside the checked logical domain " +
+                   Str(#PLANE_ClipDomainMin) + ".." + Str(#PLANE_ClipDomainMax) + ".")
     ProcedureReturn #False
   EndIf
 
@@ -1080,9 +1097,9 @@ Procedure.i PlaneMarkFloorBand(*Frame.PlaneFrame, PlaneIndex.l, X.l,
   If top <= bottom
     If top < 0 Or top > #PLANE_ViewHeight - 1 Or
        bottom < 0 Or bottom > #PLANE_ViewHeight - 1
-      PlanesSetError("Plane floor mark produced a non-drawable band: top " + Str(top) +
-                     ", bottom " + Str(bottom) + ".")
-      ProcedureReturn #False
+      *Frame\OffscreenFloorBands + 1
+      gPlanes_LastError = ""
+      ProcedureReturn #True
     EndIf
     *record = *Frame\Records + Int(PlaneIndex) * SizeOf(PlaneRecord)
     If *record\Top = 0 Or *record\Bottom = 0
@@ -1279,6 +1296,25 @@ Procedure.i PlaneFrameGetStats(*Frame.PlaneFrame, *Visplanes.Long,
   EndIf
   If *Allocations <> 0
     PokeL(*Allocations, *Frame\Allocations)
+  EndIf
+  gPlanes_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i PlaneFrameGetClipStats(*Frame.PlaneFrame, *MinValue.Long,
+                                   *MaxValue.Long, *ValueCount.Long)
+  If PlaneFrameIsValid(*Frame) = #False
+    PlanesSetError("Plane frame clip statistics: frame is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *MinValue <> 0
+    PokeL(*MinValue, *Frame\ClipMinValue)
+  EndIf
+  If *MaxValue <> 0
+    PokeL(*MaxValue, *Frame\ClipMaxValue)
+  EndIf
+  If *ValueCount <> 0
+    PokeL(*ValueCount, *Frame\ClipValueCount)
   EndIf
   gPlanes_LastError = ""
   ProcedureReturn #True

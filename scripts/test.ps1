@@ -111,11 +111,11 @@ function Test-Condition {
 }
 
 function Invoke-BuildStep {
-    param([switch]$Check, [switch]$Test, [switch]$LumpTest, [switch]$GraphicsTest, [switch]$DisplayTest, [switch]$ResourceTest, [switch]$TextureDefTest, [switch]$CompositeTest, [switch]$FlatSpriteTest, [switch]$MapTypesTest, [switch]$MapLoaderTest, [switch]$IntegrationTest, [switch]$FixedTest, [switch]$FixedIwadTest, [switch]$GeometryTest, [switch]$GeometryIntegrationTest, [switch]$GeometryIwadTest, [switch]$BspTest, [switch]$BspIntegrationTest, [switch]$BspIwadTest, [switch]$WallClippingTest, [switch]$WallClippingIntegrationTest, [switch]$WallClippingIwadTest, [switch]$WallProjectionTest, [switch]$WallRenderIntegrationTest, [switch]$WallRenderIwadTest, [switch]$WallTextureTest, [switch]$WallTextureIntegrationTest, [switch]$WallTextureIwadTest, [switch]$PlaneTest, [switch]$PlaneIntegrationTest, [switch]$PlaneIwadTest, [switch]$SkyTest, [switch]$SkyIntegrationTest, [switch]$SkyIwadTest, [switch]$MaskedTest, [switch]$MaskedIntegrationTest, [switch]$MaskedIwadTest, [switch]$M3ReleaseTest, [switch]$M3ReleaseIwadTest, [switch]$M3ReleaseBenchmark)
+    param([switch]$Check, [switch]$Test, [switch]$LumpTest, [switch]$GraphicsTest, [switch]$DisplayTest, [switch]$ResourceTest, [switch]$TextureDefTest, [switch]$CompositeTest, [switch]$FlatSpriteTest, [switch]$MapTypesTest, [switch]$MapLoaderTest, [switch]$IntegrationTest, [switch]$FixedTest, [switch]$FixedIwadTest, [switch]$GeometryTest, [switch]$GeometryIntegrationTest, [switch]$GeometryIwadTest, [switch]$BspTest, [switch]$BspIntegrationTest, [switch]$BspIwadTest, [switch]$WallClippingTest, [switch]$WallClippingIntegrationTest, [switch]$WallClippingIwadTest, [switch]$WallProjectionTest, [switch]$WallRenderIntegrationTest, [switch]$WallRenderIwadTest, [switch]$WallTextureTest, [switch]$WallTextureIntegrationTest, [switch]$WallTextureIwadTest, [switch]$PlaneTest, [switch]$PlaneIntegrationTest, [switch]$PlaneIwadTest, [switch]$SkyTest, [switch]$SkyIntegrationTest, [switch]$SkyIwadTest, [switch]$MaskedTest, [switch]$MaskedIntegrationTest, [switch]$MaskedIwadTest, [switch]$RendererCorrectnessTest, [switch]$RendererCorrectnessIntegrationTest, [switch]$RendererReplayIwadTest, [switch]$RendererSweepIwadTest, [switch]$M3ReleaseTest, [switch]$M3ReleaseIwadTest, [switch]$M3ReleaseBenchmark)
     if ([string]::IsNullOrWhiteSpace($CompilerPath)) {
-        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest
+        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest -RendererCorrectnessTest:$RendererCorrectnessTest -RendererCorrectnessIntegrationTest:$RendererCorrectnessIntegrationTest -RendererReplayIwadTest:$RendererReplayIwadTest -RendererSweepIwadTest:$RendererSweepIwadTest
     } else {
-        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest -CompilerPath $CompilerPath
+        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest -RendererCorrectnessTest:$RendererCorrectnessTest -RendererCorrectnessIntegrationTest:$RendererCorrectnessIntegrationTest -RendererReplayIwadTest:$RendererReplayIwadTest -RendererSweepIwadTest:$RendererSweepIwadTest -CompilerPath $CompilerPath
     }
     return $LASTEXITCODE
 }
@@ -857,7 +857,7 @@ $planeUnitOutput = & $planeTestExe 2>&1 | Out-String
 $status = $LASTEXITCODE
 Test-Condition ($status -eq 0) "synthetic M4-01 plane unit tests exit with 0 (got $status)"
 Test-Condition ($planeUnitOutput -match '(?m)^RESULT: PASS') "M4-01 PL01-PL60 reports PASS"
-Test-Condition ($planeUnitOutput -match 'Cases: 60, assertions: 211, failures: 0') "M4-01 unit suite runs 60 cases/211 assertions/0 failures"
+Test-Condition ($planeUnitOutput -match 'Cases: 60, assertions: 214, failures: 0') "M4-01 unit suite runs 60 cases/214 assertions/0 failures"
 Test-Condition ($planeUnitOutput -match '\[PL01\]|CASE PL01:') "M4-01 unit suite actually executed PL01"
 Test-Condition ($planeUnitOutput -match '\[PL60\]|CASE PL60:') "M4-01 unit suite actually executed PL60"
 
@@ -1105,6 +1105,85 @@ if ([string]::IsNullOrWhiteSpace($IwadPath)) {
 }
 
 Write-Host ''
+Write-Host ''
+Write-Host '== M4-03a renderer correctness =='
+$status = Invoke-BuildStep -Check -RendererCorrectnessTest
+Test-Condition ($status -eq 0) "M4-03a renderer-correctness unit syntax check exits with 0 (got $status)"
+$status = Invoke-BuildStep -RendererCorrectnessTest
+Test-Condition ($status -eq 0) "M4-03a renderer-correctness unit build exits with 0 (got $status)"
+$rendererCorrectnessUnitExe = Join-Path $repoRoot 'build\DoomPB-RendererCorrectnessTests.exe'
+Test-Condition (Test-Path -LiteralPath $rendererCorrectnessUnitExe -PathType Leaf) "M4-03a renderer-correctness unit output exists"
+if ($status -eq 0 -and (Test-Path -LiteralPath $rendererCorrectnessUnitExe -PathType Leaf)) {
+    $rendererCorrectnessUnitOutput = & $rendererCorrectnessUnitExe 2>&1 | Out-String
+    $status = $LASTEXITCODE
+    Test-Condition ($status -eq 0) "M4-03a RC01-RC18 unit tests exit with 0 (got $status)"
+    Test-Condition ($rendererCorrectnessUnitOutput -match '(?m)^RESULT: PASS') "M4-03a RC01-RC18 reports PASS"
+    Test-Condition ($rendererCorrectnessUnitOutput -match 'Cases: 18, assertions: 152, failures: 0') "M4-03a unit suite runs 18 cases/152 assertions/0 failures"
+    Test-Condition ($rendererCorrectnessUnitOutput -match '\[RC01\]') "M4-03a unit suite actually executed RC01"
+    Test-Condition ($rendererCorrectnessUnitOutput -match '\[RC18\]') "M4-03a unit suite actually executed RC18"
+} else {
+    Test-Condition $false "M4-03a renderer-correctness unit build failed"
+}
+
+$status = Invoke-BuildStep -Check -RendererCorrectnessIntegrationTest
+Test-Condition ($status -eq 0) "M4-03a renderer-correctness integration syntax check exits with 0 (got $status)"
+$status = Invoke-BuildStep -RendererCorrectnessIntegrationTest
+Test-Condition ($status -eq 0) "M4-03a renderer-correctness integration build exits with 0 (got $status)"
+$rendererCorrectnessExe = Join-Path $repoRoot 'build\DoomPB-M4RendererCorrectnessTests.exe'
+Test-Condition (Test-Path -LiteralPath $rendererCorrectnessExe -PathType Leaf) "M4-03a renderer-correctness integration output exists"
+if ($status -eq 0 -and (Test-Path -LiteralPath $rendererCorrectnessExe -PathType Leaf)) {
+    $rendererCorrectnessOutput = & $rendererCorrectnessExe 2>&1 | Out-String
+    $status = $LASTEXITCODE
+    Test-Condition ($status -eq 0) "M4-03a RI01-RI03 synthetic integration exits with 0 (got $status)"
+    Test-Condition ($rendererCorrectnessOutput -match '(?m)^RESULT: PASS') "M4-03a RI01-RI03 reports PASS"
+    Test-Condition ($rendererCorrectnessOutput -match 'Cases: 3, assertions: 73, failures: 0') "M4-03a integration runs 3 cases/73 assertions/0 failures"
+    Test-Condition ($rendererCorrectnessOutput -match 'RI01 full-frame hash equals independent oracle') "M4-03a RI01 independent full-frame oracle matches"
+    Test-Condition ($rendererCorrectnessOutput -match 'RI02 closed-door source-overlap count equals oracle') "M4-03a RI02 independent overlap count matches"
+    Test-Condition ($rendererCorrectnessOutput -match 'RI03 frozen PI01/T01 combined hash preserved') "M4-03a RI03 legacy hash preserved"
+} else {
+    Test-Condition $false "M4-03a renderer-correctness integration build failed"
+}
+
+$status = Invoke-BuildStep -Check -RendererReplayIwadTest
+Test-Condition ($status -eq 0) "M4-03a owner replay syntax check exits with 0 (got $status)"
+$status = Invoke-BuildStep -RendererReplayIwadTest
+Test-Condition ($status -eq 0) "M4-03a owner replay build exits with 0 (got $status)"
+$rendererReplayExe = Join-Path $repoRoot 'build\DoomPB-M4RendererReplayIwadTests.exe'
+Test-Condition (Test-Path -LiteralPath $rendererReplayExe -PathType Leaf) "M4-03a owner replay output exists"
+$status = Invoke-BuildStep -Check -RendererSweepIwadTest
+Test-Condition ($status -eq 0) "M4-03a renderer sweep syntax check exits with 0 (got $status)"
+$status = Invoke-BuildStep -RendererSweepIwadTest
+Test-Condition ($status -eq 0) "M4-03a renderer sweep build exits with 0 (got $status)"
+$rendererSweepExe = Join-Path $repoRoot 'build\DoomPB-M4RendererSweepIwadTests.exe'
+Test-Condition (Test-Path -LiteralPath $rendererSweepExe -PathType Leaf) "M4-03a renderer sweep output exists"
+
+if ([string]::IsNullOrWhiteSpace($IwadPath)) {
+    $replayNoPath = & $rendererReplayExe 2>&1 | Out-String
+    Test-Condition ($LASTEXITCODE -eq 0) "M4-03a RR replay exits with 0 without a path"
+    Test-Condition ($replayNoPath -match 'NOT RUN') "M4-03a RR replay reports NOT RUN without a path"
+    $sweepNoPath = & $rendererSweepExe 2>&1 | Out-String
+    Test-Condition ($LASTEXITCODE -eq 0) "M4-03a renderer sweep exits with 0 without a path"
+    Test-Condition ($sweepNoPath -match 'NOT RUN') "M4-03a renderer sweep reports NOT RUN without a path"
+} else {
+    if (Test-Path -LiteralPath $IwadPath -PathType Leaf) {
+        $replayOutput = & $rendererReplayExe $IwadPath 2>&1 | Out-String
+        $status = $LASTEXITCODE
+        Test-Condition ($status -eq 0) "M4-03a RR01-RR05 owner replay exits with 0 (got $status)"
+        Test-Condition ($replayOutput -match '(?m)^RESULT: PASS') "M4-03a RR01-RR05 reports PASS"
+        Test-Condition ($replayOutput -match 'Cases: 6, assertions: 119, failures: 0') "M4-03a RR replay runs 6 cases/119 assertions/0 failures"
+        Test-Condition ($replayOutput -match 'E1M6 independent clamp class/count equals production tally') "M4-03a RR05 independently classifies all out-of-post samples"
+        Test-Condition ($replayOutput -match 'E4M3 .*closed-door source overlaps match expectation') "M4-03a RR02/RR03 source overlaps confirmed"
+        Test-Condition ($replayOutput -match 'owner IWAD size unchanged') "M4-03a replay kept the owner IWAD read-only"
+        $sweepOutput = & $rendererSweepExe $IwadPath 2>&1 | Out-String
+        $status = $LASTEXITCODE
+        Test-Condition ($status -eq 0) "M4-03a 288-scenario owner sweep exits with 0 (got $status)"
+        Test-Condition ($sweepOutput -match 'scenarios=288 successes=288 failures=0') "M4-03a sweep reports 288/288 successful scenarios"
+        Test-Condition ($sweepOutput -match 'RESULT: 1') "M4-03a sweep reports RESULT: 1"
+        Test-Condition ($sweepOutput -match 'exactly 288 unique map/heading scenarios executed') "M4-03a sweep executed exactly 288 unique tuples"
+        Test-Condition (Test-Path -LiteralPath (Join-Path $repoRoot 'build\m4_renderer_sweep.csv') -PathType Leaf) "M4-03a sweep wrote local CSV under ignored build/"
+        Test-Condition (Test-Path -LiteralPath (Join-Path $repoRoot 'build\m4_renderer_sweep.jsonl') -PathType Leaf) "M4-03a sweep wrote local JSONL under ignored build/"
+    }
+}
 Write-Host '== Smoke tests =='
 
 $result = Invoke-DoomPB -Arguments @('--version')

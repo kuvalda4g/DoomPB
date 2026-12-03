@@ -2235,7 +2235,7 @@ screen X, independent middle/top/bottom clip/stepping, deferred
     drawing aborts on any attempted covered-wall pixel, and the combined
     orchestrator audits all 64,000 coverage bytes plus nonzero/zero totals.
   - Chronology is strictly: subsector -> `R_FindPlane`; emitted ClipSpan ->
-    `R_CheckPlane`; `R_MarkCeiling`/`R_MarkFloor` bands before clip mutation;
+    `R_CheckPlane`; inline `R_RenderSegLoop` markceiling/markfloor bands before clip mutation;
     complete textured wall pass; load only used non-sky flats while WAD open;
     then one post-wall `R_DrawPlanes` (`R_MakeSpans`, `R_MapPlane`, `R_DrawSpan`).
     A plane draw pixel that overlaps a coverage=1 wall cell is an explicit fatal
@@ -2243,8 +2243,8 @@ screen X, independent middle/top/bottom clip/stepping, deferred
 - Original pinned source consulted (upstream `a77dfb96cb91780ca334d0d4cfd86957558007e0`):
   - `r_plane.c`: `R_FindPlane` exact height/picnum/lightlevel scan and sky
     `height=0`/`lightlevel=0` normalization, `MAXVISPLANES` cap; `R_CheckPlane`
-    old/new bound interpolation and split-start-first policy; `R_MarkCeiling`
-    `ceilingclip[x]+1`/`yl-1` and `R_MarkFloor` `yh+1`/`floorclip[x]-1`; `R_DrawPlanes`
+    old/new bound interpolation and split-start-first policy; inline `R_RenderSegLoop`
+    `ceilingclip[x]+1`/`yl-1` and `yh+1`/`floorclip[x]-1` mark blocks; `R_DrawPlanes`
     sky skip, planeheight `abs(height-viewz)`, light row, `MAXLIGHTZ` clamp,
     span open/close calls; `R_DrawSpan` inclusive `[x1,x2]` stepping; plane
     basex/basey from finecosine/finesine and centerxfrac; `P_MapPlane`/yslope
@@ -2271,11 +2271,12 @@ screen X, independent middle/top/bottom clip/stepping, deferred
     is a safe deterministic test surface that never participates in a drawable
     band because every drawable top/bottom is finite (0..199) and sentinel/empty
     bands are rejected.
-  - The wall-pass deferred plane fill lower-tier clamp uses the pre-column
-    `ceilingclip` snapshot captured by the frozen M3 wall rasterizer, not a
-    recomputed clip after each wall side effect. This keeps combined wall bytes
-    identical to the accepted M3-06 fixture; band top/bottom formulas otherwise
-    follow `R_MarkCeiling`/`R_MarkFloor` exactly.
+  - Historical M4-01 note, superseded by M4-03a: the first slice reused the
+    pre-column `ceilingclip` snapshot for the lower-tier clamp. M4-03a now
+    re-reads the live clip in dry/debug/textured paths, matching
+    `R_RenderSegLoop`; frozen M4-01 frames were unchanged because their geometry
+    does not exercise the crossed/closed-door clamp difference. Band
+    top/bottom formulas otherwise follow the inline `R_RenderSegLoop` mark blocks exactly.
   - Signed negative `distance>>LIGHTZSHIFT` values adopt source unsigned
     clamp-127 behavior through explicit low-32 transport, instead of a native
     negative shift. The trace's start `XFrac`/`YFrac` fields record the
@@ -2493,6 +2494,86 @@ screen X, independent middle/top/bottom clip/stepping, deferred
   will not be replaced with floating point in gameplay code.
 - Duplicate lump names keep the original ordering and last-match lookup rule;
   zero-length marker lumps are valid.
+
+## M4-03a - renderer correctness and regression fixes
+
+- Scope: corrective work on the existing M3/M4 pipeline. No new renderer feature,
+  version bump, tag, sprite/PSprite/gameplay work or M4-04 start.
+- Four confirmed defects (reproduced on the accepted M4-03 HEAD `92cf057` before
+  edits):
+  - **D1 E3M2 h0**: `PlaneFillSpan`/`PlaneMarkCeilingBand` rejected a
+    source-legal offscreen `floorclip=-4`; `R_RenderSegLoop` computes
+    `yh=bottomfrac>>12` without a lower bound, and `ceilingclip`/`floorclip` can
+    be negative or >viewheight. Fix: a checked logical clip domain
+    `-1048576..1048575` with all values outside drawable 0..199 treated as closed
+    boundaries; source-legal offscreen ceiling/floor bands are suppressed and
+    counted instead of fabricated or rejected. C `short` truncation is not
+    emulated for out-of-domain inputs; visible row intersections are equivalent.
+  - **D2/D3 E4M3 h0/$20000000 and D4 E4M8 $60000000**: closed-door spans have
+    `markfloor=markceiling=true` and a source upper tier that can extend across
+    the span's own marked opposite plane band. `R_DrawPlanes` runs after walls
+    and owns those pixels. Fix: coverage codes 1 (ordinary wall), 2 (closed-door
+    upper tier, may be overwritten only by a floor plane) and 3 (closed-door
+    lower tier, only by a ceiling plane). Any other plane-over-wall overlap or
+    cross-type overwrite remains fatal. Overwrites are counted in
+    `WallSourceOverlaps`, clear wall ownership, and reconcile
+    `wall-owned + source-overlaps = painted wall pixels`. No blanket allowance.
+  - **E4M7 map load**: real Ultimate Doom sidedef 2 upper slot contains
+    `'-', NUL, NUL, NUL, '?', 0x04, NUL, NUL`. Vanilla `R_TextureNumForName`
+    treats a leading '-' as unused and ignores the remaining bytes. The validator
+    now does the same; used-name validation is unchanged.
+- Candidate A live-vs-stale clip chronology: `R_RenderSegLoop` reads the live
+  `ceilingclip[rw_x]` for the lower-tier clamp after the upper/mark-only branch.
+  `PlaneFillSpan`, `WallDrawSpan` and `TexturedWallDrawSpan` now re-read the live
+  value after the top branch. Plane marks still use the pre-tier clip snapshot
+  (source inline markceiling/markfloor blocks), and drawseg snapshots still copy the
+  post-span clip. Frozen M3-05/M3-06/M4-01/M4-02/M4-03 fixtures and E1M1/E1M2/
+  E4M1 owner hashes were reproduced unchanged; the change affects only scenes
+  with crossed/closed-door tier geometry that the frozen fixtures do not contain.
+- E1M6 masked clamp investigation: the default player-start heading
+  (`0x40000000`) has 3 records/91 columns/2668 writes and 40 out-of-post samples.
+  All 40 are the same class: texture 10, direct post 2, `topdelta=55`,
+  `length=9`, `scale=40960`, `iscale=104857`, `texturemid=1507328`, row 120,
+  `frac=-12`, signed pre-mask `-1`, masked `&127=127`, delta 118. The source
+  `R_DrawColumn` would read 118 bytes beyond the 9-byte post (padding/subsequent
+  header/payload). DoomPB retains the bounded clamp to the last payload byte and
+  counts it; no padding/adjacent-memory behavior is claimed stable. Heading 0 has
+  0 clamps. Independent raw PATCH replay reproduces 0/40 counts.
+- Synthetic independent oracle: `scripts/gen_renderer_correctness_golden.py`
+  imports the existing independent numeric generators, adds closed-door coverage
+  codes and a source-ordered plane-overwrite model (default off for frozen
+  fixtures), and emits RI01/RI02 full 64,000-byte hashes/counters plus RC column
+  constants. Tracked fixture SHA256
+  `DB9704A00BB2B16C91EC629DB1A7A65AC14C44FF996BE83AB7C62D2A0C937DF2`.
+  RI01 `64DDA193ABCCBF25` with 1600 overlaps; RI02 `BAAD35488CBAB6FD` with 575
+  overlaps; production matches the oracle with zero byte differences.
+- Permanent sweep: `tests/integration/m4_renderer_sweep_iwad_tests.pb` renders
+  E1M1..E4M9 x eight raw BAM headings (`0x00000000..0xE0000000`), sky and masked
+  enabled, all 288 scenarios successful and deterministic. Local CSV/JSONL are
+  written only under ignored `build/`; no pixels/payload are exported.
+- Audit result: 8 accepted source overlaps = E4M3 h0 x87/y119-121
+  (ds21/seg301/line692, front1/back35, closed-top, floor plane2 h64 flat46
+  light144); E4M3 $20000000 x219-220/y119-120 (ds71/seg301/line692, front1/
+  back35, plane5 h64 flat46 light144); E4M8 $60000000 x44/y109
+  (ds40/seg185/line103, front28/back29, plane18 h16 flat24 light144).
+  Each band is produced by the same span and overwritten later by
+  `R_DrawPlanes`; ordinary/cross-type/unrelated cases remain rejected.
+- Sweep clip stats: min=-4, max=200, 633,978 observations; maxima spans=210,
+  visplanes=69, drawsegs=210, opening cells=1,763, drawseg bytes=33,844,
+  masked cells=200, allocations=58; budgets 200,000 records, 64 MiB per
+  records/openings/pending and 128 MiB combined are respected.
+- GUI method: real Win32 `PrintWindow` capture of 960x600 client windows;
+  full client-RGB vs software nearest-neighbour RGBA comparison **NOT RUN**.
+- D1 root cause is the too-strict runtime clip-domain validation; PL24 merely
+  froze the same wrong contract and was not the runtime cause.
+  `R_MarkCeiling`/`R_MarkFloor` are conceptual inline blocks in
+  `R_RenderSegLoop`, not separate pinned functions.
+- Actual Windows x64 PureBasic 6.41: RC01-RC18 18/152/0; RI01-RI03 3/73/0;
+  RR01-RR05 6/119/0; sweep 36 harness cases/293 assertions/288 scenarios.
+  Executable aggregate 934/7,413/0 without IWAD and 987/8,986/0 with owner IWAD;
+  scripts 298/298 and 404/404, both exit 0. Frozen fixtures and owner hashes
+  preserved. Real GUI override views E3M2/E4M3/E4M8 and default E1M6 opened at
+  960x600 and closed with exit 0.
 
 ## M4-03 - masked midtextures and drawsegs (partial M4)
 

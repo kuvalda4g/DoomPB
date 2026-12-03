@@ -1396,4 +1396,81 @@ Procedure.i WallTexBuildP02MapLumps()
                                        0, 0, @things(0), 1)
 EndProcedure
 
+
+; M4-03a RC01 synthetic closed-door scene: one two-sided line at x=300,
+; front sector0 floor FLOOR1/h0/l160 ceiling CEIL1/h128/l160, back sector1
+; floor FLOOR2/h-16/l96 ceiling CEIL2/h-8/l96. Player (0,0) angle0. The source
+; upper tier legally extends across the span's own marked floor band.
+Procedure.i WallTexBuildRC01MapLumps()
+  Protected Dim sectors.WallTexSectorSpec(2)
+  Protected Dim lines.WallTexLineSpec(1)
+  Protected Dim sides.WallTexSideSpec(2)
+  Protected Dim verts.WallTexVertexSpec(2)
+  Protected Dim segs.WallTexSegSpec(1)
+  Protected Dim subs.WallTexSubSpec(1)
+  Protected Dim things.WallTexThingSpec(1)
+  sectors(0)\FloorHeight = 0 : sectors(0)\CeilingHeight = 128
+  sectors(0)\FloorName = "FLOOR1" : sectors(0)\CeilingName = "CEIL1"
+  sectors(0)\LightLevel = 160
+  sectors(1)\FloorHeight = -16 : sectors(1)\CeilingHeight = -8
+  sectors(1)\FloorName = "FLOOR2" : sectors(1)\CeilingName = "CEIL2"
+  sectors(1)\LightLevel = 96
+  lines(0)\V1 = 0 : lines(0)\V2 = 1 : lines(0)\Flags = #MAP_ML_TWOSIDED
+  lines(0)\Side0 = 0 : lines(0)\Side1 = 1
+  sides(0)\TextureOffset = 3 : sides(0)\RowOffset = 0 : sides(0)\Sector = 0
+  sides(0)\TopName = "TEXUP" : sides(0)\BottomName = "-" : sides(0)\MidName = "-"
+  sides(1)\TextureOffset = 0 : sides(1)\RowOffset = 0 : sides(1)\Sector = 1
+  sides(1)\TopName = "-" : sides(1)\BottomName = "-" : sides(1)\MidName = "-"
+  verts(0)\X = 300 : verts(0)\Y = 32767
+  verts(1)\X = 300 : verts(1)\Y = -32767
+  segs(0)\V1 = 0 : segs(0)\V2 = 1 : segs(0)\RawAngle = 49152
+  segs(0)\Line = 0 : segs(0)\Side = 0 : segs(0)\Offset = 0
+  subs(0)\NumSegs = 1 : subs(0)\FirstSeg = 0
+  things(0)\X = 0 : things(0)\Y = 0 : things(0)\Angle = 0
+  things(0)\Type = 1 : things(0)\Options = 0
+  ProcedureReturn WallTexBuildMapLumps(@sectors(0), 2, @lines(0), 1, @sides(0), 2,
+                                      @verts(0), 2, @segs(0), 1, @subs(0), 1,
+                                      0, 0, @things(0), 1)
+EndProcedure
+
+; M4-03a RC02 scene: RC01 behind a nearer one-sided TEXMID wall at x=100.
+Procedure.i WallTexBuildRC02MapLumps()
+  Protected Dim sectors.WallTexSectorSpec(2)
+  Protected Dim lines.WallTexLineSpec(2)
+  Protected Dim sides.WallTexSideSpec(3)
+  Protected Dim verts.WallTexVertexSpec(4)
+  Protected Dim segs.WallTexSegSpec(2)
+  Protected Dim subs.WallTexSubSpec(1)
+  Protected Dim things.WallTexThingSpec(1)
+  sectors(0)\FloorHeight = 0 : sectors(0)\CeilingHeight = 128
+  sectors(0)\FloorName = "FLOOR1" : sectors(0)\CeilingName = "CEIL1"
+  sectors(0)\LightLevel = 160
+  sectors(1)\FloorHeight = -16 : sectors(1)\CeilingHeight = -8
+  sectors(1)\FloorName = "FLOOR2" : sectors(1)\CeilingName = "CEIL2"
+  sectors(1)\LightLevel = 96
+  lines(0)\V1 = 0 : lines(0)\V2 = 1 : lines(0)\Flags = 0
+  lines(0)\Side0 = 0 : lines(0)\Side1 = -1
+  lines(1)\V1 = 2 : lines(1)\V2 = 3 : lines(1)\Flags = #MAP_ML_TWOSIDED
+  lines(1)\Side0 = 1 : lines(1)\Side1 = 2
+  sides(0)\TextureOffset = 0 : sides(0)\RowOffset = 0 : sides(0)\Sector = 0
+  sides(0)\TopName = "-" : sides(0)\BottomName = "-" : sides(0)\MidName = "TEXMID"
+  sides(1)\TextureOffset = 0 : sides(1)\RowOffset = 0 : sides(1)\Sector = 0
+  sides(1)\TopName = "TEXUP" : sides(1)\BottomName = "-" : sides(1)\MidName = "-"
+  sides(2)\TextureOffset = 0 : sides(2)\RowOffset = 0 : sides(2)\Sector = 1
+  sides(2)\TopName = "-" : sides(2)\BottomName = "-" : sides(2)\MidName = "-"
+  verts(0)\X = 100 : verts(0)\Y = 64
+  verts(1)\X = 100 : verts(1)\Y = -64
+  verts(2)\X = 300 : verts(2)\Y = 32767
+  verts(3)\X = 300 : verts(3)\Y = -32767
+  segs(0)\V1 = 0 : segs(0)\V2 = 1 : segs(0)\RawAngle = 49152
+  segs(0)\Line = 0 : segs(0)\Side = 0 : segs(0)\Offset = 0
+  segs(1)\V1 = 2 : segs(1)\V2 = 3 : segs(1)\RawAngle = 49152
+  segs(1)\Line = 1 : segs(1)\Side = 0 : segs(1)\Offset = 0
+  subs(0)\NumSegs = 2 : subs(0)\FirstSeg = 0
+  things(0)\X = 0 : things(0)\Y = 0 : things(0)\Angle = 0
+  things(0)\Type = 1 : things(0)\Options = 0
+  ProcedureReturn WallTexBuildMapLumps(@sectors(0), 2, @lines(0), 2, @sides(0), 3,
+                                      @verts(0), 4, @segs(0), 2, @subs(0), 1,
+                                      0, 0, @things(0), 1)
+EndProcedure
 CompilerEndIf

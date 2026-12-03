@@ -107,22 +107,10 @@ Procedure.i MapReadWallSlotName(*Level.MapLevel, SideIndex.i, Field.i, *Name.Map
   EndIf
 
   If value = 0 Or value = Asc("-")
-    ; Canonical unused slot: the remaining seven bytes must be NUL or space.
-    For byteIndex = 1 To 7
-      value = MapSidedefsNameByte(@*Level\Sidedefs, SideIndex, Field, byteIndex)
-      If value < 0
-        MapLevelSetError(prefix + ": cannot read name bytes.")
-        ProcedureReturn 2
-      EndIf
-      If value <> 0 And value <> 32
-        If MapSidedefsNameByte(@*Level\Sidedefs, SideIndex, Field, 0) = Asc("-")
-          MapLevelSetError(prefix + " has a noncanonical '-' sentinel (trailing bytes).")
-        Else
-          MapLevelSetError(prefix + " has a noncanonical empty name (embedded NUL).")
-        EndIf
-        ProcedureReturn 2
-      EndIf
-    Next
+    ; Vanilla R_TextureNumForName treats a leading '-' or NUL as the unused
+    ; slot and never inspects the remaining bytes. Real 1.9 WADs contain editor
+    ; garbage after the sentinel (for example E4M7 sidedef 2 upper), so the
+    ; trailing seven bytes are intentionally ignored for compatibility.
     *Name\Value = ""
     ProcedureReturn 1
   EndIf

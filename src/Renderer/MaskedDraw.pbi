@@ -498,6 +498,7 @@ Procedure.i MaskedDrawColumn(*FrameBuffer.FrameBuffer,
     If length <= 0
       Continue
     EndIf
+    clamped = #False
     postTop = WallFixedAddLow(sprTopScreen,
                               FixedWrap32Low(Int(Scale) * Int(topDelta)))
     postBottom = WallFixedAddLow(postTop,
