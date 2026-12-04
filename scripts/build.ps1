@@ -348,6 +348,10 @@ param(
     [switch]$SpriteIntegrationTest,
     [switch]$SpriteIwadTest,
     [switch]$SpriteSweepIwadTest,
+    [switch]$PSpriteTest,
+    [switch]$PSpriteIntegrationTest,
+    [switch]$PSpriteIwadTest,
+    [switch]$PSpriteSweepIwadTest,
     [switch]$M3ReleaseTest,
     [switch]$M3ReleaseIwadTest,
     [switch]$M3ReleaseBenchmark,
@@ -406,6 +410,10 @@ if ($SpriteRenderTest) { $selectedTargets++ }
 if ($SpriteIntegrationTest) { $selectedTargets++ }
 if ($SpriteIwadTest) { $selectedTargets++ }
 if ($SpriteSweepIwadTest) { $selectedTargets++ }
+if ($PSpriteTest) { $selectedTargets++ }
+if ($PSpriteIntegrationTest) { $selectedTargets++ }
+if ($PSpriteIwadTest) { $selectedTargets++ }
+if ($PSpriteSweepIwadTest) { $selectedTargets++ }
 if ($M3ReleaseTest) { $selectedTargets++ }
 if ($M3ReleaseIwadTest) { $selectedTargets++ }
 if ($M3ReleaseBenchmark) { $selectedTargets++ }
@@ -465,6 +473,18 @@ if ($PlaneIwadTest) {
 } elseif ($SpriteSweepIwadTest) {
     $sourceFile = Join-Path $repoRoot 'tests\integration\m4_sprite_sweep_iwad_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M4SpriteSweepIwadTests.exe'
+} elseif ($PSpriteTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\unit\psprite_render_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4PSpriteUnitTests.exe'
+} elseif ($PSpriteIntegrationTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_psprite_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4PSpriteTests.exe'
+} elseif ($PSpriteIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_psprite_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4PSpriteIwadTests.exe'
+} elseif ($PSpriteSweepIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_psprite_sweep_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4PSpriteSweepIwadTests.exe'
 } elseif ($M3ReleaseTest) {
     $sourceFile = Join-Path $repoRoot 'tests\integration\m3_release_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M3ReleaseTests.exe'

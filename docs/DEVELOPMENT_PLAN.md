@@ -343,10 +343,12 @@ Owner IWAD unchanged 12,408,292 bytes/MD5
 
 **Основные модули:** `Planes.pbi`, `Sprites.pbi`, расширение `Draw.pbi` и `RenderMain.pbi`.
 
-**Текущий статус:** M4-01, M4-02, M4-03, M4-03a and M4-04 PARTIAL development
-slices are present in the working tree; full M4 remains open. Version stays
-`0.3.0`. M4-04 is a static single-player Ultra-Violence sprite preview slice, not
-a running game; M4-05 has not started.
+**Текущий статус:** M4-01, M4-02, M4-03, M4-03a, M4-04 and M4-05 PARTIAL
+development slices are present in the working tree; full M4 remains open. Version
+stays `0.3.0`. M4-04 is a static single-player Ultra-Violence sprite preview
+slice, not a running game. M4-05 adds a static, settled ready-state first-person
+weapon PSprites overlay and a diagnostic first-flash composite; neither is a
+gameplay tick, firing simulation, animation, HUD, weapon switch or release.
 
 Actual Windows verification: M4-01 PL01-PL60 60 cases/214 assertions/0 failures;
 PI01-PI03 3/76/0; owner PI04 1/150/0; M4-02 SK01-SK48 48/349/0; SI01-SI03 3/140/0;
@@ -357,12 +359,22 @@ M4-04 SP01-SP64 64/145/0; SPI01-SPI04 4/43/0; owner SPR-I01-I05 5/231/0; separat
 sprite-enabled owner sweep 36 harness cases/294 assertions/288 successes, 172
 sprite/42 fullbright/4 fuzz/15 masked/13 interleaving/2 clamp scenarios (sprite
 2 samples at E3M6 `$40000000`; masked 40 samples at E1M6 default).
-Executable aggregate **1,002 cases/7,601 assertions/0 failures** without IWAD and
-**1,096/9,699/0** with owner IWAD (M2 owner `36/240` replaces synthetic `35/221`
-once; sweep scenarios are separate from harness cases); full script **329/329**
-no-IWAD and **455/455** owner-IWAD, both exit 0. Real GUI E1M1/E1M2/E4M1
-`--show-planes`/`--show-sky` previews at 960x600 and the repaired
-E3M2/E4M3/E4M8 override views at 960x600 closed with exit 0. M4-03a backlog:
+M4-05 PW01-PW56 56/260/0; PIW01-PIW04 4/96/0; owner PWR01-PWR06 6/440/0 with an
+independent raw PATCH/projection/COLORMAP full-frame oracle; PSprite-enabled owner
+sweep 36 harness cases/2,592 assertions over 288/288 unique map/heading scenarios,
+116 zero-visible-world scenarios still drawing the pistol, per-scenario weapon
+writes min/max 2,084/2,084, aggregate 600,192 writes across 288 scenarios (not a
+per-frame maximum), maximum selected PATCH count 1, 63 cache posts, 259,752 work
+bytes and 9 allocations. Executable aggregate **1,062
+cases/7,957 assertions/0 failures** without IWAD and **1,198/13,087/0** with owner
+IWAD (M2 owner `36/240` replaces synthetic `35/221` once; sweep scenarios are
+separate from harness cases); full script **352/352** no-IWAD and **486/486**
+owner-IWAD, both exit 0. Real GUI E1M1/E1M2/E4M1 `--show-planes`/`--show-sky`
+previews at 960x600 and the repaired E3M2/E4M3/E4M8 override views at 960x600
+closed with exit 0. M4-05 real GUI E1M1/E1M2/E4M1/E1M6 and pistol/shotgun/plasma/
+rocket/flash views opened at 960x600, PrintWindow client captures differed from
+`--show-sprites` only in the lower weapon region (E1M1 client bbox
+381,414..551,599) and closed by WM_CLOSE with exit 0. M4-03a backlog:
 D1-D4 fixed with root cause (checked offscreen clip domain; closed-door
 source-ordered plane overlap), live `ceilingclip` chronology shared by dry/debug/
 textured/drawseg paths, E4M7 genuine trailing sentinel bytes accepted, 40 E1M6
@@ -379,19 +391,27 @@ counted bounded clamp. See `docs/tasks/M4_03A_OPEN_TASKS.md`.
   `zlight[16][128]`/`COLORMAP` remap and sky `COLORMAP[0]` implemented and
   independently checked; dynamic extralight/light animation remain deferred.
 - [x] masked midtextures (M4-03 PARTIAL implemented), static sprite clipping
-  (M4-04 PARTIAL): owned drawsegs, raw texturecolumn capture, deferred
-  back-to-front PATCH post overlay, `--show-masked`, static THINGS/spawnstate
-  table, exact projection/rotation/flip/offsets, stable far-to-near sort, owned
-  raw sprite post cache, independent clip halves, COLORMAP/fullbright, deterministic
-  Spectre fuzz, masked interleaving and `--show-sprites`. PSprites, animation and
-  gameplay sprites remain out of scope.
+  (M4-04 PARTIAL), static PSprites (M4-05 PARTIAL): owned drawsegs, raw
+  texturecolumn capture, deferred back-to-front PATCH post overlay,
+  `--show-masked`, static THINGS/spawnstate table, exact projection/rotation/
+  flip/offsets, stable far-to-near sort, owned raw sprite post cache, independent
+  clip halves, COLORMAP/fullbright, deterministic Spectre fuzz, masked
+  interleaving, `--show-sprites`, source-derived weaponinfo/state table, two
+  ordered ps_weapon/ps_flash slots, `R_DrawPSprite` geometry, `--show-weapon` and
+  diagnostic `--weapon-flash`. Sprite/PSprite animation and gameplay sprites
+  remain out of scope.
 - [x] renderer correctness/regression (M4-03a): checked offscreen clip domain,
   live `ceilingclip` lower-tier chronology, closed-door source-overlap policy
   (type-based; producer identity not universally proven, limitation retained and
   not broadened), RC/RI/RR regression suites and a permanent 288-scenario owner
   sweep.
 - [ ] анимация текстур и flats: not implemented.
-- [ ] Оружие как overlay (PSprite rendering): not implemented (M5+).
+- [x] Оружие как overlay (PSprite rendering): PARTIAL M4-05 — static settled
+  ready-state ps_weapon/ps_flash, pspritescale/iscale, signed PATCH offsets,
+  half-unit texturemid, slot-zero rotation/flip, sector light at
+  `MAXLIGHTSCALE-1`, fullbright/fixedcolormap/fuzz precedence and screen-only
+  clipping. No weapon actions, tics, firing, ammo, inventory, switching or
+  animation; the flash preview is a static diagnostic composite, not a firing tic.
 - [ ] Сверить кадры типовых rooms/doors/lifts/outdoor/sprites: PARTIAL synthetic
   PI01/PI02 and M4-02 independent sky frame/rotation/sample oracles byte/hash
   comparisons and owner PI04/SI04 counters/coverage; owner hashes
@@ -408,9 +428,9 @@ counted bounded clamp. See `docs/tasks/M4_03A_OPEN_TASKS.md`.
 
 **Критерий готовности:** статический кадр E1M1 выглядит как Doom (стены, полы,
 потолки, свет, спрайты); нет систематических артефактов прозрачности/сортировки.
-M4-04 adds the static sprite layer, but full M4 still does not meet this full
-criterion: sprite/PSprite animation and independent C same-camera comparison are
-still open.
+M4-04 adds the static sprite layer and M4-05 the static PSprites layer, but full
+M4 still does not meet this full criterion: sprite/PSprite animation and
+independent C same-camera comparison are still open.
 
 ### M5 — Игровой цикл, ввод, движение (`v0.5.0`)
 

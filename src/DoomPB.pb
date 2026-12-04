@@ -51,6 +51,32 @@ Procedure PrintVersion()
   PrintN(#DoomPB_Name + " " + #DoomPB_Version)
 EndProcedure
 
+; Public Ultimate Doom weapon names. -1 = unknown, -2 = Doom II only.
+Procedure.i WeaponIdFromName(Name.s)
+  Select LCase(Name)
+    Case "fist"
+      ProcedureReturn 0
+    Case "pistol"
+      ProcedureReturn 1
+    Case "shotgun"
+      ProcedureReturn 2
+    Case "chaingun"
+      ProcedureReturn 3
+    Case "rocket", "missile"
+      ProcedureReturn 4
+    Case "plasma"
+      ProcedureReturn 5
+    Case "bfg"
+      ProcedureReturn 6
+    Case "chainsaw"
+      ProcedureReturn 7
+    Case "supershotgun", "ssg"
+      ProcedureReturn -2
+    Default
+      ProcedureReturn -1
+  EndSelect
+EndProcedure
+
 Procedure PrintHelp()
   PrintN(#DoomPB_Name + " " + #DoomPB_Version + " - native PureBasic source port of Doom")
   PrintN("")
@@ -66,6 +92,7 @@ Procedure PrintHelp()
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-sky <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-masked <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-sprites <ExMy>")
+  PrintN("  " + #DoomPB_Name + " --iwad <path> --show-weapon <ExMy> [--weapon <name>] [--weapon-flash]")
   PrintN("")
   PrintN("Options:")
   PrintN("  -h, --help       Show this help and exit")
@@ -100,6 +127,15 @@ Procedure PrintHelp()
   PrintN("      --show-sprites <ExMy>")
   PrintN("                     Render the M4-04 static single-player Ultra-Violence")
   PrintN("                     sprite overlay with masked interleaving (requires --iwad)")
+  PrintN("      --show-weapon <ExMy>")
+  PrintN("                     Render the M4-05 static first-person weapon PSprites over")
+  PrintN("                     the world sprite/masked frame (requires --iwad)")
+  PrintN("      --weapon <name>")
+  PrintN("                     Ready weapon: fist, pistol, shotgun, chaingun, rocket/missile,")
+  PrintN("                     plasma, bfg or chainsaw; default pistol")
+  PrintN("      --weapon-flash")
+  PrintN("                     Static diagnostic muzzle-flash overlay using the first")
+  PrintN("                     flashstate and the ready weapon (not a firing tic)")
   PrintN("")
   PrintN("Without options " + #DoomPB_Name + " prints its bootstrap status and exits.")
   PrintN("WAD metadata, named lookup, TITLEPIC presentation, M3-05 wall-only")
@@ -110,7 +146,9 @@ Procedure PrintHelp()
   PrintN("deferred/background and counted. M4-02 draws the episode sky only in")
   PrintN("marked F_SKY1 bands. M4-03 adds the deferred back-to-front masked")
   PrintN("middle-texture overlay. M4-04 adds an opt-in static world-sprite")
-  PrintN("overlay; animation, AI, weapons and gameplay remain unimplemented.")
+  PrintN("overlay. M4-05 adds a static ready-state first-person weapon PSprites")
+  PrintN("overlay and a diagnostic first-flash preview. Animation, AI, weapon")
+  PrintN("firing, ammo, inventory, switching, HUD and gameplay remain unimplemented.")
   PrintN("Payload bytes are exposed only through the WAD API, not through this CLI.")
   PrintN("Gameplay is not implemented yet.")
   PrintN("No game data is read unless --iwad is supplied.")
@@ -125,8 +163,8 @@ Procedure PrintBootstrapStatus()
   PrintN("Gameplay is not implemented yet.")
   PrintN("Use '--iwad <path> --dump-info', '--lump-info <name>', '--show-title',")
   PrintN("'--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>',")
-  PrintN("'--show-planes <ExMy>', '--show-sky <ExMy>', '--show-masked <ExMy>' or")
-  PrintN("'--show-sprites <ExMy>'.")
+  PrintN("'--show-planes <ExMy>', '--show-sky <ExMy>', '--show-masked <ExMy>',")
+  PrintN("'--show-sprites <ExMy>' or '--show-weapon <ExMy>'.")
   PrintN("A legally obtained DOOM.WAD is required for game data, never for this build itself.")
 EndProcedure
 
@@ -938,7 +976,8 @@ EndProcedure
 ; never loaded or drawn as an ordinary flat. Prints metadata/counters/FNV only,
 ; never WAD bytes, texture/flat pixels, coordinates or screenshots.
 Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
-                           SpriteEnabled.i = #False)
+                           SpriteEnabled.i = #False, PSpriteEnabled.i = #False,
+                           WeaponId.i = 1, WeaponFlash.i = #False)
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -968,6 +1007,100 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
   Protected spriteCatalog.SpriteCatalog
   Protected spriteConfig.SpriteRenderConfig
   Protected spriteStats.SpriteRenderStats
+  Protected pspriteConfig.PSpriteRenderConfig
+  Protected pspriteStats.PSpriteRenderStats
+  Protected pspriteResultEnabled.l = 0
+  Protected pspriteSuppressed.l = 0
+  Protected pspriteActiveSlots.l = 0
+  Protected pspriteWeaponId.l = 0
+  Protected pspriteFlashEnabled.l = 0
+  Protected pspriteSector.l = 0
+  Protected pspriteSectorLight.l = 0
+  Protected pspriteLightNum.l = 0
+  Protected pspriteExtraLight.l = 0
+  Protected pspriteInvisibility.l = 0
+  Protected pspriteFuzzActive.l = 0
+  Protected pspriteWeaponState.l = 0
+  Protected pspriteFlashState.l = 0
+  Protected pspriteWeaponPatch.l = 0
+  Protected pspriteFlashPatch.l = 0
+  Protected pspriteWeaponFrame.l = 0
+  Protected pspriteFlashFrame.l = 0
+  Protected pspriteWeaponFlip.l = 0
+  Protected pspriteFlashFlip.l = 0
+  Protected pspriteWeaponSX.l = 0
+  Protected pspriteFlashSX.l = 0
+  Protected pspriteWeaponSY.l = 0
+  Protected pspriteFlashSY.l = 0
+  Protected pspriteWeaponX1Raw.l = 0
+  Protected pspriteWeaponX2Raw.l = 0
+  Protected pspriteFlashX1Raw.l = 0
+  Protected pspriteFlashX2Raw.l = 0
+  Protected pspriteWeaponX1.l = 0
+  Protected pspriteWeaponX2.l = 0
+  Protected pspriteFlashX1.l = 0
+  Protected pspriteFlashX2.l = 0
+  Protected pspriteWeaponScale.l = 0
+  Protected pspriteFlashScale.l = 0
+  Protected pspriteWeaponXiscale.l = 0
+  Protected pspriteFlashXiscale.l = 0
+  Protected pspriteWeaponStartFrac.l = 0
+  Protected pspriteFlashStartFrac.l = 0
+  Protected pspriteWeaponTextureMid.l = 0
+  Protected pspriteFlashTextureMid.l = 0
+  Protected pspriteWeaponLightMap.l = 0
+  Protected pspriteFlashLightMap.l = 0
+  Protected pspriteWeaponVisible.l = 0
+  Protected pspriteFlashVisible.l = 0
+  Protected pspriteWeaponDrawn.l = 0
+  Protected pspriteFlashDrawn.l = 0
+  Protected pspriteCacheCount.l = 0
+  Protected pspriteCachePosts.l = 0
+  Protected pspriteCacheColumnBytes.q = 0
+  Protected pspriteCachePostBytes.q = 0
+  Protected pspriteCacheDataBytes.q = 0
+  Protected pspriteCachePeakBytes.q = 0
+  Protected pspriteCacheAlloc.l = 0
+  Protected pspriteWeaponWrites.l = 0
+  Protected pspriteWeaponUnique.l = 0
+  Protected pspriteWeaponRepeated.l = 0
+  Protected pspriteWeaponFullbright.l = 0
+  Protected pspriteWeaponFuzz.l = 0
+  Protected pspriteWeaponClipped.l = 0
+  Protected pspriteWeaponEmpty.l = 0
+  Protected pspriteWeaponOffscreen.l = 0
+  Protected pspriteWeaponClamped.l = 0
+  Protected pspriteWeaponOutOfPost.l = 0
+  Protected pspriteFlashWrites.l = 0
+  Protected pspriteFlashUnique.l = 0
+  Protected pspriteFlashRepeated.l = 0
+  Protected pspriteFlashFullbright.l = 0
+  Protected pspriteFlashFuzz.l = 0
+  Protected pspriteFlashClipped.l = 0
+  Protected pspriteFlashEmpty.l = 0
+  Protected pspriteFlashOffscreen.l = 0
+  Protected pspriteFlashClamped.l = 0
+  Protected pspriteFlashOutOfPost.l = 0
+  Protected pspriteWeaponColumns.l = 0
+  Protected pspriteFlashColumns.l = 0
+  Protected pspriteWeaponPosts.l = 0
+  Protected pspriteFlashPosts.l = 0
+  Protected pspriteWeaponPostRows.l = 0
+  Protected pspriteFlashPostRows.l = 0
+  Protected pspriteIntersection.l = 0
+  Protected pspriteUnionUnique.l = 0
+  Protected pspriteTotalWrites.l = 0
+  Protected pspriteTotalRepeated.l = 0
+  Protected pspriteOutsideDiff.l = 0
+  Protected pspriteMaskErrors.l = 0
+  Protected pspriteChangedBytes.l = 0
+  Protected pspriteOverlayBytes.q = 0
+  Protected pspriteBaseHash.q = 0
+  Protected pspriteFinalHash.q = 0
+  Protected pspriteWorkBytes.q = 0
+  Protected pspriteAllocations.l = 0
+  Protected pspriteFuzzStart.l = 0
+  Protected pspriteFuzzEnd.l = 0
   Protected spriteCatalogBuilt.l = #False
   Protected maskedResultEnabled.l = 0
   Protected skyResultEnabled.l = 0
@@ -1295,11 +1428,25 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
       EndIf
     EndIf
   EndIf
+  If errorText = "" And PSpriteEnabled
+    If SpriteEnabled = 0
+      errorText = "PSprite mode requires the world sprite/masked pipeline."
+    ElseIf PSpriteConfigInit(@pspriteConfig, WeaponId, WeaponFlash, @spriteCatalog) = #False
+      errorText = "Cannot initialize the PSprite renderer: " + PSpriteProjectLastError()
+    EndIf
+  EndIf
   If errorText = ""
     If SpriteEnabled <> 0
-      frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
-                                 @colormap, @target, @renderResult, #True, 0,
-                                 @skyConfig, @maskedConfig, @spriteConfig)
+      If PSpriteEnabled <> 0
+        frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
+                                   @colormap, @target, @renderResult, #True, 0,
+                                   @skyConfig, @maskedConfig, @spriteConfig,
+                                   @pspriteConfig)
+      Else
+        frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
+                                   @colormap, @target, @renderResult, #True, 0,
+                                   @skyConfig, @maskedConfig, @spriteConfig)
+      EndIf
     ElseIf MaskedEnabled <> 0
       frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
                                  @colormap, @target, @renderResult, #True, 0,
@@ -1611,6 +1758,216 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
                ", allocations " + Str(spriteStats\Allocations) + ".")
       EndIf
     EndIf
+    If PSpriteEnabled
+      If PlaneRenderGetPSpriteStats(@renderResult, @pspriteStats) = #False
+        errorText = "Cannot read the PSprite statistics: " + PlaneRenderLastError()
+      Else
+        pspriteResultEnabled = pspriteStats\Enabled
+        pspriteSuppressed = pspriteStats\Suppressed
+        pspriteActiveSlots = pspriteStats\ActiveSlots
+        pspriteWeaponId = pspriteStats\WeaponId
+        pspriteFlashEnabled = pspriteStats\FlashEnabled
+        pspriteSector = pspriteStats\Sector
+        pspriteSectorLight = pspriteStats\SectorLight
+        pspriteLightNum = pspriteStats\LightNum
+        pspriteExtraLight = pspriteStats\ExtraLight
+        pspriteInvisibility = pspriteStats\Invisibility
+        pspriteFuzzActive = pspriteStats\FuzzActive
+        pspriteWeaponState = pspriteStats\WeaponState
+        pspriteFlashState = pspriteStats\FlashState
+        pspriteWeaponPatch = pspriteStats\WeaponPatch
+        pspriteFlashPatch = pspriteStats\FlashPatch
+        pspriteWeaponFrame = pspriteStats\WeaponFrame
+        pspriteFlashFrame = pspriteStats\FlashFrame
+        pspriteWeaponFlip = pspriteStats\WeaponFlip
+        pspriteFlashFlip = pspriteStats\FlashFlip
+        pspriteWeaponSX = pspriteStats\WeaponSX
+        pspriteFlashSX = pspriteStats\FlashSX
+        pspriteWeaponSY = pspriteStats\WeaponSY
+        pspriteFlashSY = pspriteStats\FlashSY
+        pspriteWeaponX1Raw = pspriteStats\WeaponX1Raw
+        pspriteWeaponX2Raw = pspriteStats\WeaponX2Raw
+        pspriteFlashX1Raw = pspriteStats\FlashX1Raw
+        pspriteFlashX2Raw = pspriteStats\FlashX2Raw
+        pspriteWeaponX1 = pspriteStats\WeaponX1
+        pspriteWeaponX2 = pspriteStats\WeaponX2
+        pspriteFlashX1 = pspriteStats\FlashX1
+        pspriteFlashX2 = pspriteStats\FlashX2
+        pspriteWeaponScale = pspriteStats\WeaponScale
+        pspriteFlashScale = pspriteStats\FlashScale
+        pspriteWeaponXiscale = pspriteStats\WeaponXiscale
+        pspriteFlashXiscale = pspriteStats\FlashXiscale
+        pspriteWeaponStartFrac = pspriteStats\WeaponStartFrac
+        pspriteFlashStartFrac = pspriteStats\FlashStartFrac
+        pspriteWeaponTextureMid = pspriteStats\WeaponTextureMid
+        pspriteFlashTextureMid = pspriteStats\FlashTextureMid
+        pspriteWeaponLightMap = pspriteStats\WeaponLightMap
+        pspriteFlashLightMap = pspriteStats\FlashLightMap
+        pspriteWeaponVisible = pspriteStats\WeaponVisible
+        pspriteFlashVisible = pspriteStats\FlashVisible
+        pspriteWeaponDrawn = pspriteStats\WeaponDrawn
+        pspriteFlashDrawn = pspriteStats\FlashDrawn
+        pspriteCacheCount = pspriteStats\CacheCount
+        pspriteCachePosts = pspriteStats\CachePosts
+        pspriteCacheColumnBytes = pspriteStats\CacheColumnBytes
+        pspriteCachePostBytes = pspriteStats\CachePostBytes
+        pspriteCacheDataBytes = pspriteStats\CacheDataBytes
+        pspriteCachePeakBytes = pspriteStats\CachePeakBytes
+        pspriteCacheAlloc = pspriteStats\CacheAllocations
+        pspriteWeaponWrites = pspriteStats\WeaponWrites
+        pspriteWeaponUnique = pspriteStats\WeaponUnique
+        pspriteWeaponRepeated = pspriteStats\WeaponRepeated
+        pspriteWeaponFullbright = pspriteStats\WeaponFullbright
+        pspriteWeaponFuzz = pspriteStats\WeaponFuzz
+        pspriteWeaponClipped = pspriteStats\WeaponClipped
+        pspriteWeaponEmpty = pspriteStats\WeaponEmpty
+        pspriteWeaponOffscreen = pspriteStats\WeaponOffscreen
+        pspriteWeaponClamped = pspriteStats\WeaponClamped
+        pspriteWeaponOutOfPost = pspriteStats\WeaponOutOfPost
+        pspriteFlashWrites = pspriteStats\FlashWrites
+        pspriteFlashUnique = pspriteStats\FlashUnique
+        pspriteFlashRepeated = pspriteStats\FlashRepeated
+        pspriteFlashFullbright = pspriteStats\FlashFullbright
+        pspriteFlashFuzz = pspriteStats\FlashFuzz
+        pspriteFlashClipped = pspriteStats\FlashClipped
+        pspriteFlashEmpty = pspriteStats\FlashEmpty
+        pspriteFlashOffscreen = pspriteStats\FlashOffscreen
+        pspriteFlashClamped = pspriteStats\FlashClamped
+        pspriteFlashOutOfPost = pspriteStats\FlashOutOfPost
+        pspriteWeaponColumns = pspriteStats\WeaponColumns
+        pspriteFlashColumns = pspriteStats\FlashColumns
+        pspriteWeaponPosts = pspriteStats\WeaponPosts
+        pspriteFlashPosts = pspriteStats\FlashPosts
+        pspriteWeaponPostRows = pspriteStats\WeaponPostRows
+        pspriteFlashPostRows = pspriteStats\FlashPostRows
+        pspriteIntersection = pspriteStats\Intersection
+        pspriteUnionUnique = pspriteStats\UnionUnique
+        pspriteTotalWrites = pspriteStats\TotalWrites
+        pspriteTotalRepeated = pspriteStats\TotalRepeated
+        pspriteOutsideDiff = pspriteStats\OutsideDiff
+        pspriteMaskErrors = pspriteStats\MaskErrors
+        pspriteChangedBytes = pspriteStats\ChangedBytes
+        pspriteOverlayBytes = pspriteStats\OverlayBytes
+        pspriteBaseHash = pspriteStats\BaseHash
+        pspriteFinalHash = pspriteStats\FinalHash
+        pspriteWorkBytes = pspriteStats\WorkBytes
+        pspriteAllocations = pspriteStats\Allocations
+        pspriteFuzzStart = pspriteStats\FuzzStart
+        pspriteFuzzEnd = pspriteStats\FuzzEnd
+
+        If pspriteResultEnabled = 0
+          errorText = "PSprite mode did not publish its overlay result."
+        ElseIf pspriteSuppressed <> 0
+          errorText = "PSprite mode was suppressed by a side-view offset in the public preview."
+        ElseIf pspriteActiveSlots < 1
+          errorText = "PSprite mode produced no active ready weapon slot."
+        ElseIf pspriteWeaponState < 0 Or pspriteWeaponPatch <= 0
+          errorText = "PSprite ready state/patch is unresolved."
+        ElseIf pspriteWeaponVisible = 0 Or pspriteWeaponDrawn = 0 Or pspriteWeaponWrites <= 0
+          errorText = "PSprite ready weapon is not visible/written in the canonical preview."
+        ElseIf pspriteWeaponWrites <> pspriteWeaponUnique + pspriteWeaponRepeated
+          errorText = "PSprite weapon writes do not equal unique plus repeated pixels."
+        ElseIf pspriteFlashEnabled <> 0 And pspriteFlashState < 0
+          errorText = "PSprite flash preview requested but its state is unresolved."
+        ElseIf pspriteFlashEnabled <> 0 And pspriteFlashWrites <> pspriteFlashUnique + pspriteFlashRepeated
+          errorText = "PSprite flash writes do not equal unique plus repeated pixels."
+        ElseIf pspriteUnionUnique <> pspriteWeaponUnique + pspriteFlashUnique - pspriteIntersection
+          errorText = "PSprite union does not equal weapon+flash-intersection."
+        ElseIf pspriteTotalWrites <> pspriteWeaponWrites + pspriteFlashWrites
+          errorText = "PSprite total writes disagree with per-layer writes."
+        ElseIf pspriteTotalRepeated <> pspriteTotalWrites - pspriteUnionUnique
+          errorText = "PSprite total repeated writes disagree with the union."
+        ElseIf pspriteOutsideDiff <> 0 Or pspriteMaskErrors <> 0
+          errorText = "PSprite overlay changed bytes outside its union or found bad mask bits."
+        ElseIf pspriteChangedBytes > pspriteUnionUnique
+          errorText = "PSprite overlay changed more bytes than its union."
+        ElseIf pspriteBaseHash <> maskedFinalHash
+          errorText = "PSprite pre-weapon hash differs from the world/masked stage hash."
+        ElseIf pspriteFinalHash <> hash
+          errorText = "PSprite final hash differs from the published frame hash."
+        EndIf
+        If errorText = ""
+          PrintN("PSprite mode: static ready-state overlay (no tics/actions/firing/ammo).")
+          PrintN("PSprite weapon: " + WeaponVisualDefsWeaponName(pspriteWeaponId) +
+                 " (id " + Str(pspriteWeaponId) + "), ready state " +
+                 Str(pspriteWeaponState) + " (" +
+                 WeaponVisualDefsStateName(pspriteWeaponState) + "), patch lump " +
+                 Str(pspriteWeaponPatch) + ", frame " + Str(pspriteWeaponFrame) +
+                 ", flip " + Str(pspriteWeaponFlip) + ".")
+          If pspriteFlashEnabled <> 0
+            PrintN("PSprite flash (diagnostic composite): state " +
+                   Str(pspriteFlashState) + " (" +
+                   WeaponVisualDefsStateName(pspriteFlashState) + "), patch lump " +
+                   Str(pspriteFlashPatch) + ", frame " + Str(pspriteFlashFrame) +
+                   ", flip " + Str(pspriteFlashFlip) + "; drawn after the weapon.")
+          Else
+            PrintN("PSprite flash: inactive (no flash resource loaded).")
+          EndIf
+          PrintN("PSprite camera light: sector " + Str(pspriteSector) + ", lightlevel " +
+                 Str(pspriteSectorLight) + ", lightnum " + Str(pspriteLightNum) +
+                 ", extralight " + Str(pspriteExtraLight) + ", invisibility " +
+                 Str(pspriteInvisibility) + ", fuzz " + Str(pspriteFuzzActive) +
+                 "; map " + Str(pspriteWeaponLightMap) + "/" + Str(pspriteFlashLightMap) +
+                 " at scale index 47.")
+          PrintN("PSprite weapon geometry: sx=" + Str(pspriteWeaponSX) +
+                 " sy=" + Str(pspriteWeaponSY) + ", x1raw=" + Str(pspriteWeaponX1Raw) +
+                 " x2raw=" + Str(pspriteWeaponX2Raw) + ", x1=" + Str(pspriteWeaponX1) +
+                 " x2=" + Str(pspriteWeaponX2) + ", scale=" + Str(pspriteWeaponScale) +
+                 " iscale=" + Str(pspriteWeaponXiscale) + ", startfrac=" +
+                 Str(pspriteWeaponStartFrac) + ", texturemid=" +
+                 Str(pspriteWeaponTextureMid) + ".")
+          If pspriteFlashEnabled <> 0
+            PrintN("PSprite flash geometry: sx=" + Str(pspriteFlashSX) +
+                   " sy=" + Str(pspriteFlashSY) + ", x1raw=" + Str(pspriteFlashX1Raw) +
+                   " x2raw=" + Str(pspriteFlashX2Raw) + ", x1=" + Str(pspriteFlashX1) +
+                   " x2=" + Str(pspriteFlashX2) + ", scale=" + Str(pspriteFlashScale) +
+                   " iscale=" + Str(pspriteFlashXiscale) + ", startfrac=" +
+                   Str(pspriteFlashStartFrac) + ", texturemid=" +
+                   Str(pspriteFlashTextureMid) + ".")
+          EndIf
+          PrintN("PSprite cache: entries " + Str(pspriteCacheCount) + ", posts " +
+                 Str(pspriteCachePosts) + ", column/post/data bytes " +
+                 Str(pspriteCacheColumnBytes) + "/" + Str(pspriteCachePostBytes) + "/" +
+                 Str(pspriteCacheDataBytes) + ", peak " + Str(pspriteCachePeakBytes) +
+                 ", allocations " + Str(pspriteCacheAlloc) + ".")
+          PrintN("PSprite weapon draw: columns " + Str(pspriteWeaponColumns) +
+                 ", posts " + Str(pspriteWeaponPosts) + ", rows " +
+                 Str(pspriteWeaponPostRows) + ", writes " + Str(pspriteWeaponWrites) +
+                 ", unique " + Str(pspriteWeaponUnique) + ", repeated " +
+                 Str(pspriteWeaponRepeated) + ", fullbright " +
+                 Str(pspriteWeaponFullbright) + ", fuzz " + Str(pspriteWeaponFuzz) +
+                 ", clipped " + Str(pspriteWeaponClipped) + ", empty " +
+                 Str(pspriteWeaponEmpty) + ", offscreen " + Str(pspriteWeaponOffscreen) +
+                 ", clamped " + Str(pspriteWeaponClamped) + ", out-of-post " +
+                 Str(pspriteWeaponOutOfPost) + ".")
+          If pspriteFlashEnabled <> 0
+            PrintN("PSprite flash draw: columns " + Str(pspriteFlashColumns) +
+                   ", posts " + Str(pspriteFlashPosts) + ", rows " +
+                   Str(pspriteFlashPostRows) + ", writes " + Str(pspriteFlashWrites) +
+                   ", unique " + Str(pspriteFlashUnique) + ", repeated " +
+                   Str(pspriteFlashRepeated) + ", fullbright " +
+                   Str(pspriteFlashFullbright) + ", fuzz " + Str(pspriteFlashFuzz) +
+                   ", clipped " + Str(pspriteFlashClipped) + ", empty " +
+                   Str(pspriteFlashEmpty) + ", offscreen " + Str(pspriteFlashOffscreen) +
+                   ", clamped " + Str(pspriteFlashClamped) + ", out-of-post " +
+                   Str(pspriteFlashOutOfPost) + ".")
+          EndIf
+          PrintN("PSprite union audit: weapon " + Str(pspriteWeaponUnique) +
+                 " + flash " + Str(pspriteFlashUnique) + " - intersection " +
+                 Str(pspriteIntersection) + " = " + Str(pspriteUnionUnique) +
+                 "; total writes " + Str(pspriteTotalWrites) + ", repeated " +
+                 Str(pspriteTotalRepeated) + ", changed bytes " + Str(pspriteChangedBytes) +
+                 ", outside diff " + Str(pspriteOutsideDiff) + ", mask errors " +
+                 Str(pspriteMaskErrors) + ", overlay bytes " + Str(pspriteOverlayBytes) + ".")
+          PrintN("PSprite fuzz phase: start " + Str(pspriteFuzzStart) + ", end " +
+                 Str(pspriteFuzzEnd) + " (continues the world sprite pass).")
+          PrintN("PSprite base/final hashes: " + WallFrameHashHex64(pspriteBaseHash) +
+                 " / " + WallFrameHashHex64(pspriteFinalHash) + ".")
+          PrintN("PSprite memory: work bytes " + Str(pspriteWorkBytes) +
+                 ", allocations " + Str(pspriteAllocations) + ".")
+        EndIf
+      EndIf
+    EndIf
     PrintN("FindPlane: calls " + Str(findCalls) + ", reused " + Str(findReuse) +
            ", created " + Str(findCreate) + "; CheckPlane: calls " + Str(checkCalls) +
            ", merges " + Str(checkMerges) + ", splits " + Str(checkSplits))
@@ -1656,7 +2013,9 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
            Str(#VIDEO_DefaultScale) + "x nearest-neighbour presentation.")
     PrintN("Frame hash (FNV-1a64, 64000 palette bytes): " + WallFrameHashHex64(hash))
     PrintN("Close the window to exit.")
-    If SpriteEnabled
+    If PSpriteEnabled
+      windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked + Sprites + Weapon - " + canonical
+    ElseIf SpriteEnabled
       windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked + Sprites - " + canonical
     ElseIf MaskedEnabled
       windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked - " + canonical
@@ -1715,6 +2074,13 @@ Procedure.i ShowSprites(Path.s, MapName.s)
   ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True)
 EndProcedure
 
+; M4-05 opt-in static ready weapon PSprite preview: world sprites + masked +
+; sky, then the two ordered PSprite slots. No firing/tic/ammo simulation.
+Procedure.i ShowWeapon(Path.s, MapName.s, WeaponId.i, FlashEnabled.i)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True, #True,
+                                 WeaponId, FlashEnabled)
+EndProcedure
+
 Define argumentCount.i
 Define argument.s
 Define exitCode.i = #DoomPB_ExitOk
@@ -1737,6 +2103,12 @@ Define showMasked.i = #False
 Define maskedMapName.s = ""
 Define showSprites.i = #False
 Define spritesMapName.s = ""
+Define showWeapon.i = #False
+Define weaponMapName.s = ""
+Define weaponId.i = 1
+Define weaponName.s = ""
+Define weaponOptionSeen.i = #False
+Define weaponFlash.i = #False
 Define sawIwad.i = #False
 Define index.i
 Define parseError.s = ""
@@ -1787,6 +2159,15 @@ ElseIf argumentCount = 1
       exitCode = #DoomPB_ExitUsage
     Case "--show-sprites"
       PrintUsageError("'--show-sprites' requires '--iwad <path> <ExMy>'.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--show-weapon"
+      PrintUsageError("'--show-weapon' requires '--iwad <path> <ExMy>'.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--weapon"
+      PrintUsageError("'--weapon' requires '--show-weapon <ExMy>' and a weapon name.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--weapon-flash"
+      PrintUsageError("'--weapon-flash' requires '--show-weapon <ExMy>'.")
       exitCode = #DoomPB_ExitUsage
     Default
       PrintUsageError("unknown option '" + argument + "'.")
@@ -1935,6 +2316,47 @@ Else
             showSprites = #True
           EndIf
         EndIf
+      Case "--show-weapon"
+        If showWeapon
+          parseError = "duplicate '--show-weapon' option."
+        ElseIf index + 1 >= argumentCount
+          parseError = "'--show-weapon' requires a map name."
+        Else
+          index + 1
+          weaponMapName = ProgramParameter(index)
+          If weaponMapName = ""
+            parseError = "'--show-weapon' requires a non-empty map name."
+          Else
+            showWeapon = #True
+          EndIf
+        EndIf
+      Case "--weapon"
+        If weaponOptionSeen
+          parseError = "duplicate '--weapon' option."
+        ElseIf index + 1 >= argumentCount
+          parseError = "'--weapon' requires a weapon name."
+        Else
+          index + 1
+          weaponName = ProgramParameter(index)
+          If weaponName = ""
+            parseError = "'--weapon' requires a non-empty weapon name."
+          Else
+            weaponId = WeaponIdFromName(weaponName)
+            If weaponId = -2
+              parseError = "'" + weaponName + "' is the Doom II super shotgun and is not available in Ultimate Doom mode."
+            ElseIf weaponId < 0
+              parseError = "unknown weapon '" + weaponName + "'; expected fist, pistol, shotgun, chaingun, rocket/missile, plasma, bfg or chainsaw."
+            Else
+              weaponOptionSeen = #True
+            EndIf
+          EndIf
+        EndIf
+      Case "--weapon-flash"
+        If weaponFlash
+          parseError = "duplicate '--weapon-flash' option."
+        Else
+          weaponFlash = #True
+        EndIf
       Default
         parseError = "unknown option '" + argument + "'."
     EndSelect
@@ -1944,8 +2366,15 @@ Else
   If parseError <> ""
     PrintUsageError(parseError)
     exitCode = #DoomPB_ExitUsage
-  ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes + showSky + showMasked + showSprites > 1
-    PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls', '--show-planes', '--show-sky', '--show-masked' and '--show-sprites' may be used.")
+  ElseIf (weaponOptionSeen Or weaponFlash) And showWeapon = 0
+    PrintUsageError("'--weapon' and '--weapon-flash' require '--show-weapon <ExMy>'.")
+    exitCode = #DoomPB_ExitUsage
+  ElseIf showWeapon And weaponFlash And (weaponId = 0 Or weaponId = 7)
+    PrintUsageError("'--weapon-flash' is invalid for " + WeaponVisualDefsWeaponName(weaponId) +
+                    ": the source flashstate is S_NULL.")
+    exitCode = #DoomPB_ExitUsage
+  ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes + showSky + showMasked + showSprites + showWeapon > 1
+    PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls', '--show-planes', '--show-sky', '--show-masked', '--show-sprites' and '--show-weapon' may be used; '--weapon'/'--weapon-flash' modify '--show-weapon'.")
     exitCode = #DoomPB_ExitUsage
   ElseIf dumpInfo And sawIwad
     exitCode = DumpWadInfo(wadPath)
@@ -1967,6 +2396,8 @@ Else
     exitCode = ShowMasked(wadPath, maskedMapName)
   ElseIf showSprites And sawIwad
     exitCode = ShowSprites(wadPath, spritesMapName)
+  ElseIf showWeapon And sawIwad
+    exitCode = ShowWeapon(wadPath, weaponMapName, weaponId, weaponFlash)
   ElseIf dumpInfo
     PrintUsageError("'--dump-info' requires '--iwad <path>'.")
     exitCode = #DoomPB_ExitUsage
@@ -1997,8 +2428,11 @@ Else
   ElseIf showSprites
     PrintUsageError("'--show-sprites' requires '--iwad <path> <ExMy>'.")
     exitCode = #DoomPB_ExitUsage
+  ElseIf showWeapon
+    PrintUsageError("'--show-weapon' requires '--iwad <path> <ExMy>'.")
+    exitCode = #DoomPB_ExitUsage
   ElseIf sawIwad
-    PrintUsageError("'--iwad' requires '--dump-info', '--lump-info <name>', '--show-title', '--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>', '--show-planes <ExMy>', '--show-sky <ExMy>', '--show-masked <ExMy>' or '--show-sprites <ExMy>'.")
+    PrintUsageError("'--iwad' requires '--dump-info', '--lump-info <name>', '--show-title', '--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>', '--show-planes <ExMy>', '--show-sky <ExMy>', '--show-masked <ExMy>', '--show-sprites <ExMy>' or '--show-weapon <ExMy>'.")
     exitCode = #DoomPB_ExitUsage
   Else
     PrintUsageError("no action specified.")

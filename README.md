@@ -5,7 +5,7 @@ in **PureBasic**. The goal is to reproduce the behaviour of id Software's
 **Linux Doom 1.10** — software renderer, fixed-point arithmetic, 35 Hz game
 ticks and WAD compatibility — rather than to reimagine it.
 
-> **Status: `0.3.0` - M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 + M4-03 + M4-03a + M4-04 partial development slices in the working tree; none of the M4 slices adds a commit/tag.**
+> **Status: `0.3.0` - M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 + M4-03 + M4-03a + M4-04 + M4-05 partial development slices in the working tree; none of the M4 slices adds a commit/tag.**
 > This release scope is a **wall-only textured preview**, not a playable Doom
 > engine. The executable validates a WAD read-only, decodes `PLAYPAL`,
 > `COLORMAP`, `PNAMES`, `TEXTURE1`/`TEXTURE2`, composes wall textures and flat/
@@ -147,15 +147,40 @@ ticks and WAD compatibility — rather than to reimagine it.
 > 1,186 opaque, 4,739 PATCH-hole, 5,521 wall/drawseg-occluded, 1,099 normal-lit,
 > 87 fullbright and 4 flipped texels. Full-frame rollback after partial masked
 > and final-sweep failures leaves all 64,000 target bytes unchanged; a
-> zero-visible sprite frame equals the legacy `--show-masked` frame. Aggregate
-> executable
-> results are **1,002 cases / 7,601 assertions / 0 failures** without an IWAD and
-> **1,096 / 9,699 / 0** with it. `scripts/test.ps1` passes **329/329** checks
-> without an IWAD and **455/455** with it, both exit 0. The accepted 288-scenario
-> M4-03a legacy sweep remains unchanged and passing.
+> zero-visible sprite frame equals the legacy `--show-masked` frame.
 >
-> Missing intentionally: weapons/PSprites, animation, gameplay, audio/saves/demos
-> and verified Linux x64. `<128`-height texture rows use the documented bounded
+> M4-05 adds the static first-person weapon overlay. A reproducible table is
+> generated from pinned `d_items.c`/`doomdef.h`/`info.c` (all nine source weapon
+> rows and 43 referenced states); two ordered slots (`ps_weapon`, `ps_flash`) use
+> the settled ready position `sx=FRACUNIT`/`sy=32*FRACUNIT`, source slot zero with
+> flip, signed PATCH offsets, half-unit `texturemid`, `pspritescale`/
+> `pspriteiscale`, screen-only clipping and the original sector-light/fullbright/
+> fixed-colormap/fuzz precedence. It reuses the M4-04 raw PATCH cache and post
+> rasterizer, draws weapon then flash strictly after the world sprite/masked
+> interleaving, and publishes separate layer masks, intersection/union audit,
+> pre-weapon/final hashes and budgets. `--show-weapon <ExMy>`,
+> `--weapon <name>` and diagnostic `--weapon-flash` are opt-in; animation, firing,
+> ammo, inventory, switching, HUD and sound are still absent.
+>
+> M4-05 actual Windows results: PW01-PW56 56 cases/260 assertions/0 failures;
+> PIW01-PIW04 4/96/0; owner PWR01-PWR06 6/440/0 with an independent raw PATCH/
+> projection/COLORMAP full-frame oracle; a separate PSprite-enabled owner sweep
+> 36 harness cases/2,592 assertions over 288/288 map/heading scenarios. Aggregate
+> executable results are **1,062 cases / 7,957 assertions / 0 failures** without an
+> IWAD and **1,198 / 13,087 / 0** with it. `scripts/test.ps1` passes **352/352**
+> checks without an IWAD and **486/486** with it, both exit 0. The sweep observed
+> per-scenario weapon writes min/max 2,084/2,084 (aggregate 600,192 across 288
+> scenarios, not a per-frame maximum), maximum selected PATCH count 1, 63 cache
+> posts, 259,752 work bytes and 9 allocations. Real 960x600 GUI
+> captures of E1M1/E1M2/E4M1/E1M6 and pistol/shotgun/plasma/rocket/flash views
+> closed by WM_CLOSE with exit 0; client diffs against `--show-sprites` E1M1 were
+> confined to the lower weapon region (x381..551, y414..599), and flash differed
+> above the weapon (x423..545, y294..407). Owner PSprite hashes are observed
+> **NOT LOCKED**; full client RGB comparison remains **NOT RUN**.
+>
+> Missing intentionally: sprite/PSprite animation, gameplay, audio/saves/demos
+> and verified Linux x64. The M4-05 weapon preview is a static settled ready
+> state and diagnostic flash composite, not a firing or action tic. `<128`-height texture rows use the documented bounded
 
 > fallback; uncovered mask0 texels follow the composed index0/mask0 policy. CPU
 > timing is a wall-only preview metric, not a Doom FPS claim. Linux x64 runtime
@@ -340,6 +365,18 @@ repository.
 # Build the optional sprite-enabled 36-map x 8-heading owner sweep
 ./scripts/build.ps1 -SpriteSweepIwadTest
 
+# Build the M4-05 PSprite unit tests (PW01-PW56)
+./scripts/build.ps1 -PSpriteTest
+
+# Build the M4-05 synthetic PSprite integration tests (PIW01-PIW04)
+./scripts/build.ps1 -PSpriteIntegrationTest
+
+# Build the optional M4-05 owner PSprite replay tests (PWR01-PWR06)
+./scripts/build.ps1 -PSpriteIwadTest
+
+# Build the optional PSprite-enabled 36-map x 8-heading owner sweep
+./scripts/build.ps1 -PSpriteSweepIwadTest
+
 # Explicit compiler selection
 ./scripts/build.ps1 -CompilerPath 'C:\Program Files\PureBasic\Compilers\pbcompiler.exe'
 ```
@@ -497,6 +534,18 @@ repository.
 # Build the optional sprite-enabled 36-map x 8-heading owner sweep
 ./scripts/build.sh --sprite-sweep-iwad-test
 
+# Build the M4-05 PSprite unit tests (PW01-PW56)
+./scripts/build.sh --psprite-test
+
+# Build the M4-05 synthetic PSprite integration tests (PIW01-PIW04)
+./scripts/build.sh --psprite-integration-test
+
+# Build the optional M4-05 owner PSprite replay tests (PWR01-PWR06)
+./scripts/build.sh --psprite-iwad-test
+
+# Build the optional PSprite-enabled 36-map x 8-heading owner sweep
+./scripts/build.sh --psprite-sweep-iwad-test
+
 # Explicit compiler selection
 PB_COMPILER=/opt/purebasic/compilers/pbcompiler ./scripts/build.sh
 ```
@@ -523,10 +572,13 @@ wall+flat integration (PI01-PI03), the M4-02 sky mapping/frame/cache suite
 midtexture/drawseg suite (DM01-DM64), its synthetic masked overlay integration
 (DI01-DI03), the M4-03a renderer-correctness unit suite (RC01-RC18), its
 synthetic closed-door/rollback integration (RI01-RI03), the M4-04 sprite unit
-suite (SP01-SP64), its synthetic exact-frame integration (SPI01-SPI04), and all
+suite (SP01-SP64), its synthetic exact-frame integration (SPI01-SPI04), the M4-05
+PSprite unit suite (PW01-PW56), its synthetic overlay/rollback integration
+(PIW01-PIW04), and all
 optional IWAD harnesses (NOT RUN without a supplied path; M4-01 PI04, M4-02 SI04,
 M4-03 DI04, M4-03a RR01-RR05 and the 288-scenario sweep, M4-04 SPR-I01-I05 and
-the separate sprite-enabled 288-scenario sweep included),
+the separate sprite-enabled 288-scenario sweep, M4-05 PWR01-PWR06 and the separate
+PSprite-enabled 288-scenario sweep included),
 plus smoke tests against the produced executable. They need no game data and no graphical
 display for the synthetic suite; no window is opened by the automated suite
 without an explicit IWAD path. `--show-title`, `--show-walls` and
@@ -538,7 +590,8 @@ reported separately when a display is actually available.
 
 ./scripts/test.ps1 -IwadPath 'D:\path\to\legally-owned\DOOM.WAD'
 # Windows; adds read-only M3-03/M3-04 I04, M3-05 WI04, M3-06 TI04, M3-07 RI04,
-# M4-01 PI04, M4-02 SI04, M4-03 DI04 and --map-info CLI checks
+# M4-01 PI04, M4-02 SI04, M4-03 DI04, M4-05 PWR01-PWR06, the PSprite-enabled
+# 288-scenario sweep and --map-info CLI checks
 ```
 
 ```bash
@@ -546,7 +599,8 @@ reported separately when a display is actually available.
 
 IWAD_PATH=/path/to/legally-owned/DOOM.WAD ./scripts/test.sh
 # Linux; adds read-only M3-03/M3-04 I04, M3-05 WI04, M3-06 TI04, M3-07 RI04,
-# M4-01 PI04, M4-02 SI04, M4-03 DI04 and --map-info CLI checks
+# M4-01 PI04, M4-02 SI04, M4-03 DI04, M4-05 PWR01-PWR06, the PSprite-enabled
+# 288-scenario sweep and --map-info CLI checks
 ```
 
 A test run fails with a non-zero exit code if any check fails.
@@ -579,6 +633,10 @@ DoomPB --iwad <path> --show-sprites <ExMy>
                                         Render the M4-04 static single-player
                                         Ultra-Violence world sprites plus masked
                                         interleaving at 3x.
+DoomPB --iwad <path> --show-weapon <ExMy> [--weapon <name>] [--weapon-flash]
+                                        Render the M4-05 static ready-state
+                                        ps_weapon and diagnostic ps_flash over
+                                        the world sprite/masked frame at 3x.
 DoomPB                                   Print the bootstrap status and exit.
 ```
 
@@ -603,9 +661,15 @@ vanilla angle/vertical/width-mask sampling and `COLORMAP[0]`. A frame with no
 visible marked band is byte-identical to `--show-planes` and composes no sky
 texture. `--show-masked <ExMy>` additionally renders the deferred masked-middle
 overlay after walls, flats and sky, in reverse drawseg order with owned clip
-snapshots; transparent PATCH holes preserve the underlying frame. None of these
-previews has sprites, weapon or gameplay overlay.
-
+snapshots; transparent PATCH holes preserve the underlying frame.
+`--show-sprites <ExMy>` adds the static single-player Ultra-Violence THINGS
+overlay with exact fixed-point projection, rotations/flip, stable far-to-near
+order, drawseg clipping and masked interleaving. `--show-weapon <ExMy>` adds the
+static settled ready weapon PSprites over that frame; `--weapon` selects one of
+fist, pistol, shotgun, chaingun, rocket/missile, plasma, bfg or chainsaw, and
+`--weapon-flash` overlays the first `flashstate` as a clearly labeled diagnostic
+composite, not a firing tic. None of these previews has gameplay, animation,
+firing, ammo, inventory, HUD, sound or a game loop.
 | Exit code | Meaning |
 |---|---|
 | `0` | Success |
@@ -960,10 +1024,12 @@ content or reconstructed images are written.
 
 Known limitations in the current partial-M4 working-tree scope: single-IWAD
 operation, no PWAD overlay support, no generic `LumpCache`, static world sprites
-only (no PSprites/weapon overlay), no animation/gameplay/audio/saves/demos, no
+and static settled PSprites only (no sprite/weapon animation, actions or firing),
+no gameplay/audio/saves/demos, no
 verified Linux runtime and no independent same-camera C full-frame comparison.
 The M4 slices draw textured
-walls, flats, episode sky and deferred masked middles; `--show-walls` and
+walls, flats, episode sky, deferred masked middles, static world sprites and the
+two ordered player-weapon slots; `--show-walls` and
 `--show-textured-walls` remain wall-only previews. Closed-door source-legal
 wall/plane overlaps are explicitly counted and are the only permitted
 plane-over-wall overwrite. Owner hashes remain observed **NOT LOCKED** until an

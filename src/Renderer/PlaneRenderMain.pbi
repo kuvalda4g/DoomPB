@@ -101,6 +101,7 @@ XIncludeFile "MaskedTextureCache.pbi"
 XIncludeFile "DrawSegs.pbi"
 XIncludeFile "MaskedDraw.pbi"
 XIncludeFile "SpriteDraw.pbi"
+XIncludeFile "PSpriteDraw.pbi"
 
 #PLANERENDER_Magic = $504C4D31
 #PLANERENDER_MaxSpans = 200000
@@ -368,6 +369,99 @@ Structure PlaneRenderResult
   SpriteUnionAllocations.l
   SpriteWorkBytes.q
   SpriteAllocations.l
+  ; M4-05 static player-weapon PSprites; all zero in legacy modes.
+  PSpriteEnabled.l
+  PSpriteSuppressed.l
+  PSpriteWeaponId.l
+  PSpriteFlashEnabled.l
+  PSpriteActiveSlots.l
+  PSpriteSector.l
+  PSpriteSectorLight.l
+  PSpriteLightNum.l
+  PSpriteExtraLight.l
+  PSpriteInvisibility.l
+  PSpriteFuzzActive.l
+  PSpriteWeaponState.l
+  PSpriteFlashState.l
+  PSpriteWeaponPatch.l
+  PSpriteFlashPatch.l
+  PSpriteWeaponFrame.l
+  PSpriteFlashFrame.l
+  PSpriteWeaponFlip.l
+  PSpriteFlashFlip.l
+  PSpriteWeaponSX.l
+  PSpriteFlashSX.l
+  PSpriteWeaponSY.l
+  PSpriteFlashSY.l
+  PSpriteWeaponX1Raw.l
+  PSpriteWeaponX2Raw.l
+  PSpriteFlashX1Raw.l
+  PSpriteFlashX2Raw.l
+  PSpriteWeaponX1.l
+  PSpriteWeaponX2.l
+  PSpriteFlashX1.l
+  PSpriteFlashX2.l
+  PSpriteWeaponScale.l
+  PSpriteFlashScale.l
+  PSpriteWeaponXiscale.l
+  PSpriteFlashXiscale.l
+  PSpriteWeaponStartFrac.l
+  PSpriteFlashStartFrac.l
+  PSpriteWeaponTextureMid.l
+  PSpriteFlashTextureMid.l
+  PSpriteWeaponLightMap.l
+  PSpriteFlashLightMap.l
+  PSpriteWeaponVisible.l
+  PSpriteFlashVisible.l
+  PSpriteWeaponDrawn.l
+  PSpriteFlashDrawn.l
+  PSpriteCacheCount.l
+  PSpriteCachePosts.l
+  PSpriteCacheColumnBytes.q
+  PSpriteCachePostBytes.q
+  PSpriteCacheDataBytes.q
+  PSpriteCachePeakBytes.q
+  PSpriteCacheAllocations.l
+  PSpriteWeaponWrites.l
+  PSpriteWeaponUnique.l
+  PSpriteWeaponRepeated.l
+  PSpriteWeaponFullbright.l
+  PSpriteWeaponFuzz.l
+  PSpriteWeaponClipped.l
+  PSpriteWeaponEmpty.l
+  PSpriteWeaponOffscreen.l
+  PSpriteWeaponClamped.l
+  PSpriteWeaponOutOfPost.l
+  PSpriteFlashWrites.l
+  PSpriteFlashUnique.l
+  PSpriteFlashRepeated.l
+  PSpriteFlashFullbright.l
+  PSpriteFlashFuzz.l
+  PSpriteFlashClipped.l
+  PSpriteFlashEmpty.l
+  PSpriteFlashOffscreen.l
+  PSpriteFlashClamped.l
+  PSpriteFlashOutOfPost.l
+  PSpriteWeaponColumns.l
+  PSpriteFlashColumns.l
+  PSpriteWeaponPosts.l
+  PSpriteFlashPosts.l
+  PSpriteWeaponPostRows.l
+  PSpriteFlashPostRows.l
+  PSpriteIntersection.l
+  PSpriteUnionUnique.l
+  PSpriteTotalWrites.l
+  PSpriteTotalRepeated.l
+  PSpriteOutsideDiff.l
+  PSpriteMaskErrors.l
+  PSpriteChangedBytes.l
+  PSpriteOverlayBytes.q
+  PSpriteBaseHash.q
+  PSpriteFinalHash.q
+  PSpriteWorkBytes.q
+  PSpriteAllocations.l
+  PSpriteFuzzStart.l
+  PSpriteFuzzEnd.l
 EndStructure
 
 Global gPlaneRenderMain_LastError.s = ""
@@ -615,7 +709,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                              *Trace.PlaneSpanTrace = 0,
                              *Sky.SkyConfig = 0,
                              *Masked.MaskedRenderConfig = 0,
-                             *Sprite.SpriteRenderConfig = 0)
+                             *Sprite.SpriteRenderConfig = 0,
+                             *PSprite.PSpriteRenderConfig = 0)
   Protected cameraX.l = 0
   Protected cameraY.l = 0
   Protected cameraHeading.q = 0
@@ -866,6 +961,23 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   Protected spriteBit.i
   Protected maskedBit.i
   Protected unionBit.i
+  ; M4-05 PSprite overlay locals.
+  Protected pspriteRequested.i = #False
+  Protected pspriteTestStage.l = 0
+  Protected *pspriteConfigPtr.PSpriteRenderConfig = 0
+  Protected pspriteModel.PSpriteRenderResult
+  Protected pspriteDrawResult.PSpriteDrawResult
+  Protected pspriteStarted.i = #False
+  Protected pspriteBaseMemory.i = 0
+  Protected pspriteWeaponMemory.i = 0
+  Protected pspriteFlashMemory.i = 0
+  Protected pspriteUnionMemory.i = 0
+  Protected *pspriteBase.Byte = 0
+  Protected pspriteBaseHash.q = 0
+  Protected pspriteFinalHash.q = 0
+  Protected pspriteFuzzStart.l = 0
+  Protected pspriteWorkBytes.q = 0
+  Protected pspriteAllocCount.l = 0
 
   ; Counters copied from the caller-owned plane/timeline frames before reset.
   Protected visplanes.l = 0
@@ -1046,6 +1158,34 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
         ProcedureReturn #False
       EndIf
       *spriteConfigPtr = *Sprite
+    EndIf
+  EndIf
+  If *PSprite <> 0
+    If PSpriteConfigIsValid(*PSprite) = #False
+      PlaneRenderSetError("PlaneRenderFrame: supplied PSprite config is not ready: " +
+                          PSpriteProjectLastError())
+      ProcedureReturn #False
+    EndIf
+    pspriteRequested = Bool(*PSprite\Enabled <> 0)
+    pspriteTestStage = *PSprite\TestFailureStage
+    If pspriteTestStage < 0 Or pspriteTestStage > 9
+      PlaneRenderSetError("PlaneRenderFrame: PSprite test-failure stage is outside 0..9.")
+      ProcedureReturn #False
+    EndIf
+    If pspriteRequested <> 0
+      If spriteRequested = 0
+        PlaneRenderSetError("PlaneRenderFrame: PSprite mode requires the world sprite/masked pipeline.")
+        ProcedureReturn #False
+      EndIf
+      If WADIsOpen() = #False
+        PlaneRenderSetError("PlaneRenderFrame: PSprite mode requires an open WAD.")
+        ProcedureReturn #False
+      EndIf
+      If *PSprite\Catalog = 0 Or *PSprite\Catalog\Magic <> #SPRITE_CatalogMagic
+        PlaneRenderSetError("PlaneRenderFrame: PSprite sprite catalog is not initialized.")
+        ProcedureReturn #False
+      EndIf
+      *pspriteConfigPtr = *PSprite
     EndIf
   EndIf
 
@@ -1755,6 +1895,86 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
       failureText = "PlaneRenderFrame sprite final hash failed: " + WallDrawLastError()
       Goto PlaneRenderFailure
     EndIf
+
+    ; M4-05: PSprites are drawn strictly after the sorted world sprites, every
+    ; remaining masked range and the non-overlay audit. They are screen-space
+    ; only: no world projection, sorting, drawsegs or sector distance lighting.
+    If pspriteRequested
+      pspriteStarted = #True
+      If PSpriteRenderBuild(*pspriteConfigPtr, *Level, *View, @table, *Colormap,
+                            @pspriteModel) = #False
+        failureText = "PlaneRenderFrame PSprite model/cache build failed: " +
+                      PSpriteProjectLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      pspriteWorkBytes = pspriteModel\CachePeakBytes +
+                         Int(#PLANERENDER_CoverageBytes) * 4
+      If pspriteTestStage = 6
+        failureText = "PlaneRenderFrame test-only injected failure before the PSprite overlay."
+        Goto PlaneRenderFailure
+      EndIf
+      If WallFrameHash64(@frame, @pspriteBaseHash) = #False
+        failureText = "PlaneRenderFrame PSprite pre-weapon hash failed: " + WallDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      pspriteBaseMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+      pspriteWeaponMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+      pspriteFlashMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+      pspriteUnionMemory = AllocateMemory(#PLANERENDER_CoverageBytes)
+      If pspriteBaseMemory = 0 Or pspriteWeaponMemory = 0 Or
+         pspriteFlashMemory = 0 Or pspriteUnionMemory = 0
+        failureText = "PlaneRenderFrame: out of memory for PSprite base/masks."
+        Goto PlaneRenderFailure
+      EndIf
+      *pspriteBase = pspriteBaseMemory
+      CopyMemory(frame\Pixels, *pspriteBase, Int(#PLANERENDER_CoverageBytes))
+      FillMemory(pspriteWeaponMemory, Int(#PLANERENDER_CoverageBytes), 0)
+      FillMemory(pspriteFlashMemory, Int(#PLANERENDER_CoverageBytes), 0)
+      FillMemory(pspriteUnionMemory, Int(#PLANERENDER_CoverageBytes), 0)
+      pspriteAllocCount = 4
+      pspriteFuzzStart = spriteResult\DrawTally\FuzzPos
+      If PSpriteOverlayDraw(@pspriteModel, *pspriteConfigPtr, @table, *Colormap,
+                            @frame, pspriteWeaponMemory, pspriteFlashMemory,
+                            pspriteFuzzStart, pspriteTestStage,
+                            @pspriteDrawResult,
+                            *pspriteConfigPtr\FuzzProbe) = #False
+        failureText = "PlaneRenderFrame PSprite overlay draw failed: " +
+                      PSpriteDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      If PSpriteOverlayAudit(@frame, *pspriteBase, pspriteWeaponMemory,
+                             pspriteFlashMemory, pspriteUnionMemory,
+                             @pspriteDrawResult) = #False
+        failureText = "PlaneRenderFrame PSprite overlay audit failed: " +
+                      PSpriteDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+      If pspriteDrawResult\MaskErrors <> 0 Or pspriteDrawResult\OutsideDiff <> 0
+        failureText = "PlaneRenderFrame PSprite audit found bad masks or bytes outside the overlay union."
+        Goto PlaneRenderFailure
+      EndIf
+      If pspriteDrawResult\WeaponMaskCount <> pspriteDrawResult\Weapon\Unique Or
+         pspriteDrawResult\FlashMaskCount <> pspriteDrawResult\Flash\Unique
+        failureText = "PlaneRenderFrame PSprite mask counts disagree with layer writes."
+        Goto PlaneRenderFailure
+      EndIf
+      If pspriteDrawResult\Weapon\Writes <> (pspriteDrawResult\Weapon\Unique + pspriteDrawResult\Weapon\Repeated) Or pspriteDrawResult\Flash\Writes <> (pspriteDrawResult\Flash\Unique + pspriteDrawResult\Flash\Repeated)
+        failureText = "PlaneRenderFrame PSprite layer write/unique/repeat accounting disagrees."
+        Goto PlaneRenderFailure
+      EndIf
+      If pspriteModel\ActiveSlotCount <> (Bool(pspriteDrawResult\Weapon\Active <> 0) + Bool(pspriteDrawResult\Flash\Active <> 0))
+        failureText = "PlaneRenderFrame PSprite active-slot accounting disagrees."
+        Goto PlaneRenderFailure
+      EndIf
+      If pspriteTestStage = 9
+        failureText = "PlaneRenderFrame test-only injected failure after the PSprite audit."
+        Goto PlaneRenderFailure
+      EndIf
+      If WallFrameHash64(@frame, @pspriteFinalHash) = #False
+        failureText = "PlaneRenderFrame PSprite final hash failed: " + WallDrawLastError()
+        Goto PlaneRenderFailure
+      EndIf
+    EndIf
   ElseIf maskedRequested
     maskedEnabled = #True
     If WallFrameHash64(@frame, @maskedBaseHash) = #False
@@ -1921,7 +2141,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                     cacheAllocations + flatCacheAllocCount +
                     skyCache\Allocations + skyMaskAllocCount +
                     drawSegAllocCount + maskedCacheAllocCount + overlayAllocCount +
-                    spriteAllocCount
+                    spriteAllocCount + pspriteModel\Allocations + pspriteAllocCount
   *Result\SpanCount = spanCount
   *Result\SegmentCount = planCount
   *Result\TexturePlanCount = spanCount
@@ -2018,7 +2238,13 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   *Result\OcclusionSkips = occlusionSkips
   *Result\Hash = spanHash
   If maskedRequested
-    *Result\MaskedFinalHash = spanHash
+    If pspriteRequested
+      ; Preserve the world/masked stage hash (pre-weapon) while Hash is the
+      ; new final frame including the PSprite overlay.
+      *Result\MaskedFinalHash = maskedFinalHash
+    Else
+      *Result\MaskedFinalHash = spanHash
+    EndIf
   EndIf
   *Result\FrameWidth = #PLANERENDER_FrameWidth
   *Result\FrameHeight = #PLANERENDER_FrameHeight
@@ -2176,6 +2402,100 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
       *Result\SpriteUnionAllocations = 2
       *Result\SpriteWorkBytes = spriteWorkBytes
       *Result\SpriteAllocations = spriteAllocCount
+      If pspriteRequested
+        *Result\PSpriteEnabled = 1
+        *Result\PSpriteSuppressed = pspriteModel\Suppressed
+        *Result\PSpriteWeaponId = pspriteModel\WeaponId
+        *Result\PSpriteFlashEnabled = pspriteModel\FlashEnabled
+        *Result\PSpriteActiveSlots = pspriteModel\ActiveSlotCount
+        *Result\PSpriteSector = pspriteModel\Sector
+        *Result\PSpriteSectorLight = pspriteModel\SectorLight
+        *Result\PSpriteLightNum = pspriteModel\LightNum
+        *Result\PSpriteExtraLight = pspriteModel\ExtraLight
+        *Result\PSpriteInvisibility = pspriteModel\Invisibility
+        *Result\PSpriteFuzzActive = pspriteModel\FuzzActive
+        *Result\PSpriteWeaponState = pspriteModel\Weapon\StateId
+        *Result\PSpriteFlashState = pspriteModel\Flash\StateId
+        *Result\PSpriteWeaponPatch = pspriteModel\Weapon\PatchWadIndex
+        *Result\PSpriteFlashPatch = pspriteModel\Flash\PatchWadIndex
+        *Result\PSpriteWeaponFrame = pspriteModel\Weapon\FrameIndex
+        *Result\PSpriteFlashFrame = pspriteModel\Flash\FrameIndex
+        *Result\PSpriteWeaponFlip = pspriteModel\Weapon\Flip
+        *Result\PSpriteFlashFlip = pspriteModel\Flash\Flip
+        *Result\PSpriteWeaponSX = pspriteModel\Weapon\SX
+        *Result\PSpriteFlashSX = pspriteModel\Flash\SX
+        *Result\PSpriteWeaponSY = pspriteModel\Weapon\SY
+        *Result\PSpriteFlashSY = pspriteModel\Flash\SY
+        *Result\PSpriteWeaponX1Raw = pspriteModel\Weapon\X1Raw
+        *Result\PSpriteWeaponX2Raw = pspriteModel\Weapon\X2Raw
+        *Result\PSpriteFlashX1Raw = pspriteModel\Flash\X1Raw
+        *Result\PSpriteFlashX2Raw = pspriteModel\Flash\X2Raw
+        *Result\PSpriteWeaponX1 = pspriteModel\Weapon\X1
+        *Result\PSpriteWeaponX2 = pspriteModel\Weapon\X2
+        *Result\PSpriteFlashX1 = pspriteModel\Flash\X1
+        *Result\PSpriteFlashX2 = pspriteModel\Flash\X2
+        *Result\PSpriteWeaponScale = pspriteModel\Weapon\Scale
+        *Result\PSpriteFlashScale = pspriteModel\Flash\Scale
+        *Result\PSpriteWeaponXiscale = pspriteModel\Weapon\Xiscale
+        *Result\PSpriteFlashXiscale = pspriteModel\Flash\Xiscale
+        *Result\PSpriteWeaponStartFrac = pspriteModel\Weapon\StartFrac
+        *Result\PSpriteFlashStartFrac = pspriteModel\Flash\StartFrac
+        *Result\PSpriteWeaponTextureMid = pspriteModel\Weapon\TextureMid
+        *Result\PSpriteFlashTextureMid = pspriteModel\Flash\TextureMid
+        *Result\PSpriteWeaponLightMap = pspriteModel\Weapon\LightMap
+        *Result\PSpriteFlashLightMap = pspriteModel\Flash\LightMap
+        *Result\PSpriteWeaponVisible = pspriteModel\Weapon\Visible
+        *Result\PSpriteFlashVisible = pspriteModel\Flash\Visible
+        *Result\PSpriteWeaponDrawn = pspriteDrawResult\Weapon\Drawn
+        *Result\PSpriteFlashDrawn = pspriteDrawResult\Flash\Drawn
+        *Result\PSpriteCacheCount = pspriteModel\CacheCount
+        *Result\PSpriteCachePosts = pspriteModel\CachePosts
+        *Result\PSpriteCacheColumnBytes = pspriteModel\CacheColumnBytes
+        *Result\PSpriteCachePostBytes = pspriteModel\CachePostBytes
+        *Result\PSpriteCacheDataBytes = pspriteModel\CacheDataBytes
+        *Result\PSpriteCachePeakBytes = pspriteModel\CachePeakBytes
+        *Result\PSpriteCacheAllocations = pspriteModel\CacheAllocations
+        *Result\PSpriteWeaponWrites = pspriteDrawResult\Weapon\Writes
+        *Result\PSpriteWeaponUnique = pspriteDrawResult\Weapon\Unique
+        *Result\PSpriteWeaponRepeated = pspriteDrawResult\Weapon\Repeated
+        *Result\PSpriteWeaponFullbright = pspriteDrawResult\Weapon\FullbrightPixels
+        *Result\PSpriteWeaponFuzz = pspriteDrawResult\Weapon\FuzzPixels
+        *Result\PSpriteWeaponClipped = pspriteDrawResult\Weapon\ClippedPosts
+        *Result\PSpriteWeaponEmpty = pspriteDrawResult\Weapon\EmptyPosts
+        *Result\PSpriteWeaponOffscreen = pspriteDrawResult\Weapon\OffscreenRows
+        *Result\PSpriteWeaponClamped = pspriteDrawResult\Weapon\ClampedRows
+        *Result\PSpriteWeaponOutOfPost = pspriteDrawResult\Weapon\OutOfPostSamples
+        *Result\PSpriteFlashWrites = pspriteDrawResult\Flash\Writes
+        *Result\PSpriteFlashUnique = pspriteDrawResult\Flash\Unique
+        *Result\PSpriteFlashRepeated = pspriteDrawResult\Flash\Repeated
+        *Result\PSpriteFlashFullbright = pspriteDrawResult\Flash\FullbrightPixels
+        *Result\PSpriteFlashFuzz = pspriteDrawResult\Flash\FuzzPixels
+        *Result\PSpriteFlashClipped = pspriteDrawResult\Flash\ClippedPosts
+        *Result\PSpriteFlashEmpty = pspriteDrawResult\Flash\EmptyPosts
+        *Result\PSpriteFlashOffscreen = pspriteDrawResult\Flash\OffscreenRows
+        *Result\PSpriteFlashClamped = pspriteDrawResult\Flash\ClampedRows
+        *Result\PSpriteFlashOutOfPost = pspriteDrawResult\Flash\OutOfPostSamples
+        *Result\PSpriteWeaponColumns = pspriteDrawResult\Weapon\ProcessedColumns
+        *Result\PSpriteFlashColumns = pspriteDrawResult\Flash\ProcessedColumns
+        *Result\PSpriteWeaponPosts = pspriteDrawResult\Weapon\Posts
+        *Result\PSpriteFlashPosts = pspriteDrawResult\Flash\Posts
+        *Result\PSpriteWeaponPostRows = pspriteDrawResult\Weapon\PostRows
+        *Result\PSpriteFlashPostRows = pspriteDrawResult\Flash\PostRows
+        *Result\PSpriteIntersection = pspriteDrawResult\Intersection
+        *Result\PSpriteUnionUnique = pspriteDrawResult\UnionUnique
+        *Result\PSpriteTotalWrites = pspriteDrawResult\Weapon\Writes + pspriteDrawResult\Flash\Writes
+        *Result\PSpriteTotalRepeated = *Result\PSpriteTotalWrites - pspriteDrawResult\UnionUnique
+        *Result\PSpriteOutsideDiff = pspriteDrawResult\OutsideDiff
+        *Result\PSpriteMaskErrors = pspriteDrawResult\MaskErrors
+        *Result\PSpriteChangedBytes = pspriteDrawResult\ChangedBytes
+        *Result\PSpriteOverlayBytes = Int(#PLANERENDER_CoverageBytes) * 4
+        *Result\PSpriteBaseHash = pspriteBaseHash
+        *Result\PSpriteFinalHash = pspriteFinalHash
+        *Result\PSpriteWorkBytes = pspriteWorkBytes
+        *Result\PSpriteAllocations = pspriteModel\Allocations + pspriteAllocCount
+        *Result\PSpriteFuzzStart = pspriteFuzzStart
+        *Result\PSpriteFuzzEnd = pspriteDrawResult\FuzzEnd
+      EndIf
       *Result\MaskedBaseWall = spriteBaseWall
       *Result\MaskedBaseRegular = spriteBaseRegular
       *Result\MaskedBaseSky = spriteBaseSky
@@ -2210,9 +2530,26 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     FreeMemory(spriteUnionMemory)
     spriteUnionMemory = 0
   EndIf
-  If spriteStarted <> 0
-    SpriteRenderResultReset(@spriteResult)
+  If pspriteBaseMemory <> 0
+    FreeMemory(pspriteBaseMemory)
+    pspriteBaseMemory = 0
   EndIf
+  If pspriteWeaponMemory <> 0
+    FreeMemory(pspriteWeaponMemory)
+    pspriteWeaponMemory = 0
+  EndIf
+  If pspriteFlashMemory <> 0
+    FreeMemory(pspriteFlashMemory)
+    pspriteFlashMemory = 0
+  EndIf
+  If pspriteUnionMemory <> 0
+    FreeMemory(pspriteUnionMemory)
+    pspriteUnionMemory = 0
+  EndIf
+  If pspriteStarted <> 0
+    PSpriteResultReset(@pspriteModel)
+  EndIf
+  PSpriteDrawResultReset(@pspriteDrawResult)
   If skyCoverageMemory <> 0
     FreeMemory(skyCoverageMemory)
     skyCoverageMemory = 0
@@ -2257,6 +2594,22 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   If spriteUnionMemory <> 0
     FreeMemory(spriteUnionMemory)
   EndIf
+  If pspriteBaseMemory <> 0
+    FreeMemory(pspriteBaseMemory)
+  EndIf
+  If pspriteWeaponMemory <> 0
+    FreeMemory(pspriteWeaponMemory)
+  EndIf
+  If pspriteFlashMemory <> 0
+    FreeMemory(pspriteFlashMemory)
+  EndIf
+  If pspriteUnionMemory <> 0
+    FreeMemory(pspriteUnionMemory)
+  EndIf
+  If pspriteStarted <> 0
+    PSpriteResultReset(@pspriteModel)
+  EndIf
+  PSpriteDrawResultReset(@pspriteDrawResult)
   If spriteStarted <> 0
     SpriteRenderResultReset(@spriteResult)
   EndIf
@@ -3162,6 +3515,216 @@ Procedure.i PlaneRenderGetSpriteStats(*Result.PlaneRenderResult,
   *Out\UnionAllocations = *Result\SpriteUnionAllocations
   *Out\WorkBytes = *Result\SpriteWorkBytes
   *Out\Allocations = *Result\SpriteAllocations
+  gPlaneRenderMain_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+#PSPRITE_StatsMagic = $50535331
+
+Structure PSpriteRenderStats
+  Magic.l
+  Ready.l
+  Enabled.l
+  Suppressed.l
+  WeaponId.l
+  FlashEnabled.l
+  ActiveSlots.l
+  Sector.l
+  SectorLight.l
+  LightNum.l
+  ExtraLight.l
+  Invisibility.l
+  FuzzActive.l
+  WeaponState.l
+  FlashState.l
+  WeaponPatch.l
+  FlashPatch.l
+  WeaponFrame.l
+  FlashFrame.l
+  WeaponFlip.l
+  FlashFlip.l
+  WeaponSX.l
+  FlashSX.l
+  WeaponSY.l
+  FlashSY.l
+  WeaponX1Raw.l
+  WeaponX2Raw.l
+  FlashX1Raw.l
+  FlashX2Raw.l
+  WeaponX1.l
+  WeaponX2.l
+  FlashX1.l
+  FlashX2.l
+  WeaponScale.l
+  FlashScale.l
+  WeaponXiscale.l
+  FlashXiscale.l
+  WeaponStartFrac.l
+  FlashStartFrac.l
+  WeaponTextureMid.l
+  FlashTextureMid.l
+  WeaponLightMap.l
+  FlashLightMap.l
+  WeaponVisible.l
+  FlashVisible.l
+  WeaponDrawn.l
+  FlashDrawn.l
+  CacheCount.l
+  CachePosts.l
+  CacheColumnBytes.q
+  CachePostBytes.q
+  CacheDataBytes.q
+  CachePeakBytes.q
+  CacheAllocations.l
+  WeaponWrites.l
+  WeaponUnique.l
+  WeaponRepeated.l
+  WeaponFullbright.l
+  WeaponFuzz.l
+  WeaponClipped.l
+  WeaponEmpty.l
+  WeaponOffscreen.l
+  WeaponClamped.l
+  WeaponOutOfPost.l
+  FlashWrites.l
+  FlashUnique.l
+  FlashRepeated.l
+  FlashFullbright.l
+  FlashFuzz.l
+  FlashClipped.l
+  FlashEmpty.l
+  FlashOffscreen.l
+  FlashClamped.l
+  FlashOutOfPost.l
+  WeaponColumns.l
+  FlashColumns.l
+  WeaponPosts.l
+  FlashPosts.l
+  WeaponPostRows.l
+  FlashPostRows.l
+  Intersection.l
+  UnionUnique.l
+  TotalWrites.l
+  TotalRepeated.l
+  OutsideDiff.l
+  MaskErrors.l
+  ChangedBytes.l
+  OverlayBytes.q
+  BaseHash.q
+  FinalHash.q
+  WorkBytes.q
+  Allocations.l
+  FuzzStart.l
+  FuzzEnd.l
+EndStructure
+
+; M4-05 PSprite statistics. Numeric copy only; no WAD/catalog/frame/cache
+; pointer is published by this getter.
+Procedure.i PlaneRenderGetPSpriteStats(*Result.PlaneRenderResult,
+                                       *Out.PSpriteRenderStats)
+  If PlaneRenderResultIsValid(*Result) = #False
+    PlaneRenderSetError("Plane render PSprite statistics: result is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Out = 0
+    PlaneRenderSetError("Plane render PSprite statistics: output pointer is null.")
+    ProcedureReturn #False
+  EndIf
+  FillMemory(*Out, Int(SizeOf(PSpriteRenderStats)), 0)
+  *Out\Magic = #PSPRITE_StatsMagic
+  *Out\Ready = 1
+  *Out\Enabled = *Result\PSpriteEnabled
+  *Out\Suppressed = *Result\PSpriteSuppressed
+  *Out\WeaponId = *Result\PSpriteWeaponId
+  *Out\FlashEnabled = *Result\PSpriteFlashEnabled
+  *Out\ActiveSlots = *Result\PSpriteActiveSlots
+  *Out\Sector = *Result\PSpriteSector
+  *Out\SectorLight = *Result\PSpriteSectorLight
+  *Out\LightNum = *Result\PSpriteLightNum
+  *Out\ExtraLight = *Result\PSpriteExtraLight
+  *Out\Invisibility = *Result\PSpriteInvisibility
+  *Out\FuzzActive = *Result\PSpriteFuzzActive
+  *Out\WeaponState = *Result\PSpriteWeaponState
+  *Out\FlashState = *Result\PSpriteFlashState
+  *Out\WeaponPatch = *Result\PSpriteWeaponPatch
+  *Out\FlashPatch = *Result\PSpriteFlashPatch
+  *Out\WeaponFrame = *Result\PSpriteWeaponFrame
+  *Out\FlashFrame = *Result\PSpriteFlashFrame
+  *Out\WeaponFlip = *Result\PSpriteWeaponFlip
+  *Out\FlashFlip = *Result\PSpriteFlashFlip
+  *Out\WeaponSX = *Result\PSpriteWeaponSX
+  *Out\FlashSX = *Result\PSpriteFlashSX
+  *Out\WeaponSY = *Result\PSpriteWeaponSY
+  *Out\FlashSY = *Result\PSpriteFlashSY
+  *Out\WeaponX1Raw = *Result\PSpriteWeaponX1Raw
+  *Out\WeaponX2Raw = *Result\PSpriteWeaponX2Raw
+  *Out\FlashX1Raw = *Result\PSpriteFlashX1Raw
+  *Out\FlashX2Raw = *Result\PSpriteFlashX2Raw
+  *Out\WeaponX1 = *Result\PSpriteWeaponX1
+  *Out\WeaponX2 = *Result\PSpriteWeaponX2
+  *Out\FlashX1 = *Result\PSpriteFlashX1
+  *Out\FlashX2 = *Result\PSpriteFlashX2
+  *Out\WeaponScale = *Result\PSpriteWeaponScale
+  *Out\FlashScale = *Result\PSpriteFlashScale
+  *Out\WeaponXiscale = *Result\PSpriteWeaponXiscale
+  *Out\FlashXiscale = *Result\PSpriteFlashXiscale
+  *Out\WeaponStartFrac = *Result\PSpriteWeaponStartFrac
+  *Out\FlashStartFrac = *Result\PSpriteFlashStartFrac
+  *Out\WeaponTextureMid = *Result\PSpriteWeaponTextureMid
+  *Out\FlashTextureMid = *Result\PSpriteFlashTextureMid
+  *Out\WeaponLightMap = *Result\PSpriteWeaponLightMap
+  *Out\FlashLightMap = *Result\PSpriteFlashLightMap
+  *Out\WeaponVisible = *Result\PSpriteWeaponVisible
+  *Out\FlashVisible = *Result\PSpriteFlashVisible
+  *Out\WeaponDrawn = *Result\PSpriteWeaponDrawn
+  *Out\FlashDrawn = *Result\PSpriteFlashDrawn
+  *Out\CacheCount = *Result\PSpriteCacheCount
+  *Out\CachePosts = *Result\PSpriteCachePosts
+  *Out\CacheColumnBytes = *Result\PSpriteCacheColumnBytes
+  *Out\CachePostBytes = *Result\PSpriteCachePostBytes
+  *Out\CacheDataBytes = *Result\PSpriteCacheDataBytes
+  *Out\CachePeakBytes = *Result\PSpriteCachePeakBytes
+  *Out\CacheAllocations = *Result\PSpriteCacheAllocations
+  *Out\WeaponWrites = *Result\PSpriteWeaponWrites
+  *Out\WeaponUnique = *Result\PSpriteWeaponUnique
+  *Out\WeaponRepeated = *Result\PSpriteWeaponRepeated
+  *Out\WeaponFullbright = *Result\PSpriteWeaponFullbright
+  *Out\WeaponFuzz = *Result\PSpriteWeaponFuzz
+  *Out\WeaponClipped = *Result\PSpriteWeaponClipped
+  *Out\WeaponEmpty = *Result\PSpriteWeaponEmpty
+  *Out\WeaponOffscreen = *Result\PSpriteWeaponOffscreen
+  *Out\WeaponClamped = *Result\PSpriteWeaponClamped
+  *Out\WeaponOutOfPost = *Result\PSpriteWeaponOutOfPost
+  *Out\FlashWrites = *Result\PSpriteFlashWrites
+  *Out\FlashUnique = *Result\PSpriteFlashUnique
+  *Out\FlashRepeated = *Result\PSpriteFlashRepeated
+  *Out\FlashFullbright = *Result\PSpriteFlashFullbright
+  *Out\FlashFuzz = *Result\PSpriteFlashFuzz
+  *Out\FlashClipped = *Result\PSpriteFlashClipped
+  *Out\FlashEmpty = *Result\PSpriteFlashEmpty
+  *Out\FlashOffscreen = *Result\PSpriteFlashOffscreen
+  *Out\FlashClamped = *Result\PSpriteFlashClamped
+  *Out\FlashOutOfPost = *Result\PSpriteFlashOutOfPost
+  *Out\WeaponColumns = *Result\PSpriteWeaponColumns
+  *Out\FlashColumns = *Result\PSpriteFlashColumns
+  *Out\WeaponPosts = *Result\PSpriteWeaponPosts
+  *Out\FlashPosts = *Result\PSpriteFlashPosts
+  *Out\WeaponPostRows = *Result\PSpriteWeaponPostRows
+  *Out\FlashPostRows = *Result\PSpriteFlashPostRows
+  *Out\Intersection = *Result\PSpriteIntersection
+  *Out\UnionUnique = *Result\PSpriteUnionUnique
+  *Out\TotalWrites = *Result\PSpriteTotalWrites
+  *Out\TotalRepeated = *Result\PSpriteTotalRepeated
+  *Out\OutsideDiff = *Result\PSpriteOutsideDiff
+  *Out\MaskErrors = *Result\PSpriteMaskErrors
+  *Out\ChangedBytes = *Result\PSpriteChangedBytes
+  *Out\OverlayBytes = *Result\PSpriteOverlayBytes
+  *Out\BaseHash = *Result\PSpriteBaseHash
+  *Out\FinalHash = *Result\PSpriteFinalHash
+  *Out\WorkBytes = *Result\PSpriteWorkBytes
+  *Out\Allocations = *Result\PSpriteAllocations
+  *Out\FuzzStart = *Result\PSpriteFuzzStart
+  *Out\FuzzEnd = *Result\PSpriteFuzzEnd
   gPlaneRenderMain_LastError = ""
   ProcedureReturn #True
 EndProcedure

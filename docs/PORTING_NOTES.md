@@ -2787,6 +2787,138 @@ Verification evidence (Windows x64, PureBasic 6.41):
   PureBasic 6.41 documentation, installed compiler probes, and the pinned C
   sources were used. No owner WAD or private data was sent externally.
 
+## M4-05 - static player weapon PSprites (partial M4)
+
+Pinned upstream `a77dfb96cb91780ca334d0d4cfd86957558007e0`; consulted
+`p_pspr.h`, `p_pspr.c`, `d_items.c`, `d_items.h`, `doomdef.h`, `info.c`, `info.h`,
+`r_things.c` (`R_DrawPSprite`, `R_DrawPlayerSprites`, `R_DrawMasked`,
+`R_DrawVisSprite`, `R_DrawMaskedColumn`), `r_main.c` (`R_ExecuteSetViewSize`,
+`R_SetupFrame`), `r_draw.c` and `m_fixed.c`.
+
+- `scripts/gen_weapon_visual_defs.py` parses the actual C enums/initializers
+  without `eval` and emits 9 weapon rows and 43 referenced non-null weapon states
+  (967 source states are inspected for validation). Weapon ids follow
+  `weapontype_t` order 0..8: fist, pistol, shotgun, chaingun, missile, plasma,
+  bfg, chainsaw, supershotgun. `weaponinfo_t` ammo/up/down/ready/attack/flash
+  state ids are retained; source `S_NULL=0` remains the C sentinel, while the
+  internal DoomPB inactive sentinel is `-1`, so it cannot alias `SPR_TROO`.
+  Non-null `statenum_t` ids are copied unchanged (e.g. S_PISTOL=10,
+  S_PISTOLFLASH=17); no source state is renumbered. State rows
+  retain numeric id, sprite enum/sprite four-byte name, raw frame
+  (FF_FULLBRIGHT 0x8000 kept), masked frame index, tics and misc1/misc2.
+  Row 8 is marked Doom II-only and is rejected before any catalog/PATCH/lookup in
+  Ultimate Doom mode.
+- Two ordered slots implement `ps_weapon=0`, `ps_flash=1`, `NUMPSPRITES=2`.
+  Default public state is the settled pistol ready state with zero bob:
+  `sx=FRACUNIT`, `sy=32*FRACUNIT`. `P_SetPsprite`, actions, tics, raise/lower,
+  firing, ammo, inventory, switching and chase-zero-tic chains are not run.
+- `R_DrawPSprite` correspondence: slot zero is selected regardless of camera
+  angle; in the repository sprite API this is rotation 1. Flip uses
+  `startfrac=width*FRACUNIT-1`, `xiscale=-pspriteiscale`, and the left-clip
+  adjustment `xiscale*(x1-x1raw)`. Signed PATCH left/top offsets are applied with
+  low-32 wrapping; `texturemid=(BASEYCENTER<<16)+FRACUNIT/2-(sy-topoffset<<16)`.
+  `pspritescale=FRACUNIT*viewwidth/SCREENWIDTH` and
+  `pspriteiscale=FRACUNIT*SCREENWIDTH/viewwidth` are set in
+  `R_ExecuteSetViewSize` and are 65,536 for the canonical 320x200/detailshift=0
+  view. `centerxfrac`/`centeryfrac` are also initialized there from
+  `centerx=viewwidth/2` and `centery=viewheight/2`; `BASEYCENTER=100` is defined
+  in `r_things.c`. No world `tz`, wall inverse scale, distance sort,
+  sector filtering or drawseg clipping participates.
+- Screen clipping is `mfloorclip=screenheightarray` (200) and
+  `mceilingclip=negonearray` (-1), shared by both slots. Posts use the accepted
+  M4-04 raw PATCH cache and `R_DrawMaskedColumn`/`R_DrawVisSprite` sampler:
+  `(top+FRACUNIT-1)>>16`, `(bottom-1)>>16`, inclusive rows, `abs(xiscale)` row
+  step, source `&127` sampling with the counted last-payload clamp, indices 0 and
+  255 opaque, transparent holes preserve the lower layer.
+- Lighting follows source precedence: invisibility `>4*32` or `&8` -> fuzz
+  (COLORMAP map 6, exact 50-entry table, border rows 1..198, phase continued from
+  the world sprite pass); else fixedcolormap (internal diagnostic maps 0..31,
+  special inverse map 32+ deferred/rejected); else state FF_FULLBRIGHT -> map 0;
+  else `clamp((camera_sector_light>>4)+extralight,0,15)` at scale index
+  `MAXLIGHTSCALE-1=47`, independent of heading/wall orientation.
+- Draw order is ps_weapon then ps_flash strictly after the sorted world sprites,
+  all remaining masked ranges and their audit. World sprite/masked statistics and
+  the pre-weapon hash are unchanged. Separate 0/1 weapon/flash masks, union,
+  intersection, per-layer writes/unique/repeated, outside-union mismatches,
+  changed bytes and base/final hashes are audited. Failure stages 6 (before
+  overlay), 7 (after weapon writes), 8 (after flash writes) and 9 (after audit)
+  leave the caller target untouched and reset private resources.
+- Public CLI: `--show-weapon <ExMy> [--weapon <name>] [--weapon-flash]`.
+  `--show-sprites` remains world-only. `missile`/`rocket` are aliases; unknown,
+  empty, duplicate, supershotgun and fist/chainsaw flash requests are usage
+  errors. The flash preview overlays the first source `flashstate` on the ready
+  weapon as a clearly labeled diagnostic composite; it is not a firing tic and
+  does not change extralight, ammo or actions.
+- Deviations: no weapon animation, firing, actions, ammo, inventory, switching,
+  HUD, sound or game loop. PSprites are static; real owner slot-zero sprites are
+  unflipped, so real flip is NOT RUN while synthetic raw/striped patches cover it.
+  The fixed-colormap and invisibility/fuzz branches are renderer-only diagnostic
+  inputs, not in-game powers. The fuzz phase resets once per static frame and then
+  continues through both slots. Owner PSprite hashes are observed **NOT LOCKED**
+  because no independent same-camera original-C PSprite image was executed; the
+  independent raw oracle in PWR04 uses raw WAD/PATCH/COLORMAP/projection code and
+  a production world/masked base, not an original-C frame.
+
+Verification evidence (Windows x64, PureBasic 6.41):
+
+- PW01-PW56 56/260/0. Synthetic golden frames:
+  weapon `6D2B15AF5CEBC595`, weapon+flash `B53067DB823CA809`, flipped
+  `BC14B9C415EA9AAD`; weapon writes/unique 1,332; flash writes 1,225;
+  intersection 1,085; union 1,472; total writes 2,557. The oracle also covers
+  signed offsets, half-unit texturemid, width-1 inclusive x=160, x=319 right clip,
+  x1raw=320 empty, off-left, fractional sx/sy, map 31/5/1/0 light rows, fixed/fuzz
+  precedence, index 0/255 opacity, empty posts, side-view suppression and
+  64,000-byte rollback/reuse.
+- PIW01-PIW04 4/96/0. Exact independent overlays on production legacy
+  world/masked frames, including all 64,000 bytes for one and two layers; flash
+  after weapon; legacy/suppressed/offscreen parity; A-B-A with changed patch bytes
+  and left offset at the same numeric PISGA0 lump index; stages 6-9 preserve the
+  64,000-byte target pattern and leave `Result.Ready=0`.
+- PWR01-PWR06 6/440/0 on owner IWAD 12,408,292 bytes/MD5
+  `c4fe9fd920207691a9f493668e0a2083` read-only unchanged. E1M1 h0 base
+  `4DCEF7D4D43FA6D9`, final `95115DE49A22EFE8`; E1M2 base
+  `C2EF9C98943B64AD`, final `7044BCE0DF2515CE`; E4M1 base
+  `806703D9CC065C13`, final `1D0C829948D841D2`; E1M6 base
+  `D21BA719161143E1`, final `2EBABE3FA6C63836`; E1M1 `$A0000000` base
+  `85A0106272895CA0`, final `9CD7B092A85A28E2`; E1M5 base
+  `D75EB6D01D7FA5C0`, final `D5D418B77A7D1890`. All eight ready weapons and six
+  flash previews were measured. E1M1 pistol ready state 10/S_PISTOL patch 1077,
+  flash state 17/S_PISTOLFLASH patch 1082; pistol x1..x2 127..183, flash
+  141..181, texturemid -2,457,600/163,840, map 1/0, sector 29 light 144. The raw
+  oracle used 22 projections and 61,362 opaque samples across all eight ready
+  weapons and six flash previews; pistol ready-only and pistol+flash matched all
+  64,000 bytes, and bounded opaque/transparent and flash-hole samples were checked
+  independently.
+- PSprite-enabled owner sweep 36 harness cases/2,592 assertions over 288/288
+  unique map/heading scenarios; base parity, repeated final hashes,
+  heading-invariant geometry, camera sector/light, zero pending masked columns and
+  union accounting all passed. 116 zero-visible-world scenarios still drew the
+  pistol; per-scenario weapon writes min/max 2,084/2,084, aggregate 600,192
+  writes across 288 scenarios (not a per-frame maximum), maximum selected PATCH
+  count 1, 63 cache posts, 259,752 work bytes, 9 allocations, no overlay
+  outside-union/mask errors.
+- Aggregate executable results 1,062/7,957/0 without IWAD and 1,198/13,087/0 with
+  it; `scripts/test.ps1` 352/352 and 486/486, both exit 0. Previous M1-M4-04
+  fixtures/hashes and both earlier 288-scenario sweeps remain unchanged. Real
+  Windows GUI E1M1/E1M2/E4M1/E1M6 and pistol/shotgun/plasma/rocket/flash views
+  opened at 960x600, PrintWindow client captures were confined to the expected
+  lower weapon/flash regions and closed by WM_CLOSE with exit 0. Full client RGB
+  against an independently software-scaled frame and Linux x64 remain NOT RUN.
+- Provenance SHA256 (all regenerate byte-identically):
+  `gen_weapon_visual_defs.py`
+  `3646B0DB0252E268CC340EE58A4C5CE4B618E05BDA6E538BF3C174E196D76E28`;
+  `WeaponVisualDefsData.pbi`
+  `89E731C7BF49BFBCC82421C77EA5CEA1A0D583D2792EF474480452BFCC16C0C6`;
+  `gen_psprite_golden.py`
+  `4BF1F68A413DEF4F783DCD47048BAF5D3AB6B12B474090893D54D2E0BCDF12C0`;
+  `m4_psprite_golden.pbi`
+  `40A7439D0448F04DD94885D54B2008485AC154D207A2EC3E6F9C38D7808E7143`.
+- Documentation lookup: Context7 **USED** (`/websites/purebasic`) for Structure
+  static-array and DataSection semantics; no 6.41-specific API uncertainty
+  remained. Official PureBasic 6.41 documentation, the installed compiler and the
+  pinned C sources were used for verification. No owner WAD or private data was
+  sent externally.
+
 ## Handling of game data
 
 No commercial IWAD/PWAD content, extracted graphics, sounds or music is stored in

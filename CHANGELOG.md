@@ -3,6 +3,111 @@
 All notable changes to DoomPB are recorded here. The project is licensed under
 GPL-2.0-only; commercial Doom game data is never included.
 
+## [Unreleased] - M4-05 static player weapon PSprites
+
+M4-05 adds an opt-in static first-person weapon overlay. A reproducible generator
+derives all nine `d_items.c` weapon rows and the 43 referenced weapon states from
+pinned `doomdef.h`/`d_items.c`/`d_items.h`/`info.c`/`info.h`. The port owns exactly
+two ordered slots (`ps_weapon`, `ps_flash`), copies numeric state/frame/flag data,
+uses the settled `A_WeaponReady` zero-bob position `sx=FRACUNIT`, `sy=32*FRACUNIT`,
+selects source slot zero (rotation 1 in the PB sprite API) with flip, and
+reproduces `R_DrawPSprite` signed PATCH offsets, the mandatory half-unit
+`texturemid`, `pspritescale`/`pspriteiscale`, screen-only `top=-1/bottom=200`
+clipping, sector light at `MAXLIGHTSCALE-1`, FF_FULLBRIGHT and the fuzz and fixed-
+colormap precedence. Drawing reuses the accepted M4-04 raw PATCH cache and
+`R_DrawVisSprite` post rasterizer after the world sprite/masked interleaving; no
+world projection, distance sort, drawseg clipping or depth occlusion is applied.
+Weapon then flash layer masks, intersection/union accounting, pre-weapon/final
+hashes, budget counters and transactional rollback are published numerically.
+`--show-weapon`, `--weapon <name>` and diagnostic `--weapon-flash` are added;
+`--show-sprites` remains world-only. The preview has no weapon actions, tics,
+firing, ammo, inventory, switching, animation, HUD or sound, and version stays
+`0.3.0`.
+
+### Added
+
+- `scripts/gen_weapon_visual_defs.py`, generated
+  `src/Game/WeaponVisualDefsData.pbi` and `src/Game/WeaponVisualDefs.pbi`.
+- `src/Renderer/PSpriteProject.pbi`, `src/Renderer/PSpriteDraw.pbi`; optional
+  `PSpriteRenderConfig` integrated into `PlaneRenderMain.pbi`.
+- `--show-weapon <ExMy>`, `--weapon`, `--weapon-flash` CLI parsing/help/title/
+  diagnostics.
+- `scripts/gen_psprite_golden.py`, independent integer-only
+  `tests/fixtures/m4_psprite_golden.pbi`, `tests/integration/psprite_support.pbi`
+  and `tests/integration/psprite_sweep_support.pbi`.
+- `tests/unit/psprite_render_tests.pb` PW01-PW56;
+  `tests/integration/m4_psprite_tests.pb` PIW01-PIW04;
+  `tests/integration/m4_psprite_iwad_tests.pb` PWR01-PWR06;
+  `tests/integration/m4_psprite_sweep_iwad_tests.pb` (36 maps x 8 headings).
+- Wired `-PSpriteTest`, `-PSpriteIntegrationTest`, `-PSpriteIwadTest`,
+  `-PSpriteSweepIwadTest` and Bash equivalents.
+
+### Verified (Windows x64, PureBasic 6.41)
+
+- PW01-PW56: 56 cases / 260 assertions / 0 failures, including exact 64,000-byte
+  synthetic weapon/two-layer/flip frames and hashes, signed offsets, left/right/
+  top/bottom clipping, width-1 inclusive edges, index 0/255 opacity, empty posts,
+  zero-length holes, nonidentity COLORMAP maps, fullbright/fixed/fuzz precedence,
+  side-view suppression, camera-sector lookup, fuzz-phase continuity, coverage
+  union accounting and rollback/reuse.
+- PIW01-PIW04: 4 cases / 73 assertions / 0 failures; exact independent overlay on
+  a production world/masked base, two-layer overlap and holes, legacy base parity,
+  suppressed/offscreen parity, failure stages 6-9 preserving all 64,000 target
+  bytes with `Result.Ready=0`, missing selected PATCH, disabled-mode parity and
+  A-B-A changed-art restoration.
+- PWR01-PWR06: 6 cases / 149 assertions / 0 failures; owner IWAD 12,408,292 bytes
+  and MD5 `c4fe9fd920207691a9f493668e0a2083` read-only unchanged. Default pistol on
+  E1M1/E1M2/E4M1/E1M6/E1M5; E1M1 h0 base `4DCEF7D4D43FA6D9`, final
+  `95115DE49A22EFE8`; E1M2 h0 base `C2EF9C98943B64AD`, final
+  `7044BCE0DF2515CE`; E4M1 h0 base `806703D9CC065C13`, final
+  `1D0C829948D841D2`; E1M6 h0 base `D21BA719161143E1`, final
+  `2EBABE3FA6C63836`; E1M1 `$A0000000` base `85A0106272895CA0`, final
+  `9CD7B092A85A28E2`; E1M5 h0 base `D75EB6D01D7FA5C0`, final
+  `D5D418B77A7D1890`. All eight ready weapons and six flash previews were measured;
+  the independent raw oracle matched pistol ready-only and pistol+flash
+  byte-for-byte, and checked all eight ready weapons and all six flash previews
+  with bounded opaque/transparent samples (22 raw projections, 61,362 raw opaque
+  samples). Owner PSprite hashes remain **NOT LOCKED** pending an
+  independent same-camera original-C image.
+- PSprite-enabled owner sweep: 36 harness cases / 2,592 assertions over 288/288
+  unique map/heading scenarios; base parity, repeated final hashes, heading-
+  invariant geometry and camera-sector lighting all passed; 116 zero-visible-world
+  scenarios still drew the pistol; per-scenario weapon writes min/max 2,084/2,084
+  (aggregate 600,192 across 288 scenarios, not a per-frame maximum), maximum
+  selected PATCH count 1, 63 cache posts, 259,752 work bytes, 9 allocations; zero
+  overlay outside/mask errors.
+- Full scripts: 352/352 checks without an IWAD and 486/486 with the owner IWAD,
+  both exit 0. Aggregate **1,062 cases / 7,957 assertions / 0 failures** without
+  an IWAD and **1,198 / 13,087 / 0** with it. Frozen M1-M4-04 fixtures/hashes and
+  both previous 288-scenario sweeps remained unchanged.
+- Real GUI: E1M1 default pistol, E1M2 shotgun, E4M1 plasma, E1M1 rocket, E1M6
+  pistol-flash and E1M6 shotgun-flash opened at a 960x600 client area, were
+  captured with Win32 `PrintWindow` (PW_CLIENTONLY) into ignored `build/`, and
+  closed by WM_CLOSE with exit 0. Client diffs against `--show-sprites` E1M1 were
+  confined to the lower weapon region (x381..551, y414..599); flash differed above
+  the weapon (x423..545, y294..407). Full client RGB versus an independently
+  software-scaled frame remains **NOT RUN**.
+
+### Primary sources and deviations
+
+- Pinned `p_pspr.h` `psprnum_t`/`pspdef_t`/`FF_FULLBRIGHT`/`FF_FRAMEMASK`,
+  `d_items.c` `weaponinfo[]`, `d_items.h` `weaponinfo_t`, `doomdef.h`
+  `weapontype_t`/`ammotype_t`, `info.c` `states[]`/`sprnames[]`, `info.h`
+  `statenum_t`/`spritenum_t`, `r_things.c` `R_DrawPSprite`/
+  `R_DrawPlayerSprites`/`R_DrawMasked`, `r_main.c` psprite scales/centers,
+  `r_draw.c` column/fuzz and `p_pspr.c` `A_WeaponReady`/`P_MovePsprites`.
+- The preview deliberately shows a settled ready state, not the initial raise
+  state or a firing tic. Flash is the first `flashstate` overlaid on the ready
+  weapon, labeled diagnostic, with no extralight, ammo or action change.
+- Fixed colormap 0..31 is implemented as a renderer-only diagnostic; the vanilla
+  special inverse map 32+ is deferred with an explicit rejection, not clamped.
+  Invisibility/fuzz is an internal renderer-only branch; no in-game power effect is
+  claimed. PSprites are unflipped in real Doom slot-zero data; synthetic tests
+  cover flip, and real flip is reported NOT RUN.
+- Surface/pixel expectations use production legacy world/masked frames plus an
+  independently generated PSprite overlay; a complete original-C same-camera
+  PSprite frame remains unavailable.
+
 ## [Unreleased] - M4-04 static sprite rendering and occlusion
 
 M4-04 adds an opt-in static world-sprite preview. THINGS are filtered for

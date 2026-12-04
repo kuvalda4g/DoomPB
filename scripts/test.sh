@@ -3314,6 +3314,72 @@ else
     fi
 fi
 
+printf '\n== M4-05 PSprite suites ==\n'
+psprite_unit_bin="${REPO_ROOT}/build/DoomPB-M4PSpriteUnitTests"
+psprite_integration_bin="${REPO_ROOT}/build/DoomPB-M4PSpriteTests"
+psprite_iwad_bin="${REPO_ROOT}/build/DoomPB-M4PSpriteIwadTests"
+psprite_sweep_bin="${REPO_ROOT}/build/DoomPB-M4PSpriteSweepIwadTests"
+
+"${BUILD_SCRIPT}" --psprite-test
+CHECKS=$((CHECKS + 1))
+psprite_unit_output="$("${psprite_unit_bin}" 2>&1)"
+psprite_unit_status=$?
+if [ "${psprite_unit_status}" -eq 0 ] && printf '%s\n' "${psprite_unit_output}" | grep -Eq 'cases=56 assertions=[0-9]+ failures=0'; then
+    printf 'PASS: M4-05 PW01-PW56 unit suite runs 56 cases/0 failures\n'
+else
+    printf 'FAIL: M4-05 PSprite unit suite failed\n%s\n' "${psprite_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --psprite-integration-test
+CHECKS=$((CHECKS + 1))
+psprite_integration_output="$("${psprite_integration_bin}" 2>&1)"
+psprite_integration_status=$?
+if [ "${psprite_integration_status}" -eq 0 ] && printf '%s\n' "${psprite_integration_output}" | grep -Eq 'cases=4 assertions=[0-9]+ failures=0'; then
+    printf 'PASS: M4-05 PIW01-PIW04 synthetic integration runs 4 cases/0 failures\n'
+else
+    printf 'FAIL: M4-05 PSprite synthetic integration failed\n%s\n' "${psprite_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --psprite-iwad-test
+"${BUILD_SCRIPT}" --psprite-sweep-iwad-test
+CHECKS=$((CHECKS + 1))
+if [ -z "${IWAD_PATH}" ] || [ ! -f "${IWAD_PATH}" ]; then
+    psprite_iwad_no_path="$("${psprite_iwad_bin}" 2>&1)"
+    psprite_iwad_no_path_status=$?
+    psprite_sweep_no_path="$("${psprite_sweep_bin}" 2>&1)"
+    psprite_sweep_no_path_status=$?
+    if [ "${psprite_iwad_no_path_status}" -eq 0 ] && [ "${psprite_sweep_no_path_status}" -eq 0 ] &&
+       printf '%s\n' "${psprite_iwad_no_path}" | grep -q 'NOT RUN' &&
+       printf '%s\n' "${psprite_sweep_no_path}" | grep -q 'NOT RUN'; then
+        printf 'PASS: M4-05 owner harnesses report NOT RUN without an IWAD\n'
+    else
+        printf 'FAIL: M4-05 optional harness NOT RUN contract failed\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+else
+    psprite_iwad_output="$("${psprite_iwad_bin}" "${IWAD_PATH}" 2>&1)"
+    psprite_iwad_status=$?
+    psprite_sweep_output="$("${psprite_sweep_bin}" "${IWAD_PATH}" 2>&1)"
+    psprite_sweep_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${psprite_iwad_status}" -eq 0 ] && printf '%s\n' "${psprite_iwad_output}" | grep -Eq 'cases=6 assertions=[0-9]+ failures=0'; then
+        printf 'PASS: M4-05 PWR01-PWR06 owner replay runs 6 cases/0 failures\n'
+    else
+        printf 'FAIL: M4-05 owner replay failed\n%s\n' "${psprite_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    CHECKS=$((CHECKS + 1))
+    if [ "${psprite_sweep_status}" -eq 0 ] &&
+       printf '%s\n' "${psprite_sweep_output}" | grep -q 'scenarios=288 failures=0'; then
+        printf 'PASS: M4-05 PSprite-enabled sweep reports 288/288 scenarios\n'
+    else
+        printf 'FAIL: M4-05 PSprite sweep failed\n%s\n' "${psprite_sweep_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
+
 CHECKS=$((CHECKS + 1))
 if printf '%s\n' "${help_output}" | grep -q -- '--show-sprites'; then
     printf 'PASS: --help documents the M4-04 --show-sprites preview\n'
@@ -3325,6 +3391,18 @@ check_case '--show-sprites without --iwad exits with 2' 2 'requires' --show-spri
 check_case 'missing WAD for --show-sprites exits with 1' 1 'Cannot open WAD' --iwad definitely-missing-doompb.wad --show-sprites E1M1
 check_case '--show-masked/--show-sprites conflict exits with 2' 2 'may be used' --show-masked E1M1 --show-sprites E1M1
 check_case 'duplicate --show-sprites exits with 2' 2 'duplicate' --show-sprites E1M1 --show-sprites E1M2
+
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${help_output}" | grep -q -- '--show-weapon'; then
+    printf 'PASS: --help documents the M4-05 --show-weapon preview\n'
+else
+    printf 'FAIL: --help does not document --show-weapon\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+check_case '--show-weapon without --iwad exits with 2' 2 'requires' --show-weapon
+check_case '--weapon without --show-weapon exits with 2' 2 'require' --weapon pistol
+check_case '--weapon-flash on fist exits with 2' 2 'S_NULL' --iwad definitely-missing-doompb.wad --show-weapon E1M1 --weapon fist --weapon-flash
+check_case 'supershotgun is rejected with 2' 2 'Doom II' --iwad definitely-missing-doompb.wad --show-weapon E1M1 --weapon supershotgun
 
 printf '\n'
 if [ "${FAILURES}" -ne 0 ]; then
