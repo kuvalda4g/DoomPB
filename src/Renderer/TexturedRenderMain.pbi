@@ -63,6 +63,7 @@ XIncludeFile "../Graphics/FrameBuffer.pbi"
 XIncludeFile "../Graphics/Flat.pbi"
 XIncludeFile "../Graphics/TextureDefs.pbi"
 XIncludeFile "../Graphics/Colormap.pbi"
+XIncludeFile "../Graphics/PicAnimation.pbi"
 XIncludeFile "Projection.pbi"
 XIncludeFile "WallVisibility.pbi"
 XIncludeFile "WallView.pbi"
@@ -124,6 +125,17 @@ Structure TexturedWallRenderResult
   Hash.q
   FrameWidth.l
   FrameHeight.l
+  ; M4-06 frozen animation snapshot provenance; all zero when not supplied.
+  AnimEnabled.l
+  AnimLevelTime.l
+  AnimTextureCycles.l
+  AnimFlatCycles.l
+  AnimTextureChanged.l
+  AnimFlatChanged.l
+  AnimOverlapEntries.l
+  AnimTranslatedWallRefs.l
+  AnimTableBytes.q
+  AnimTableHash.q
 EndStructure
 
 Global gTexturedRenderMain_LastError.s = ""
@@ -228,7 +240,8 @@ Procedure.i TexturedWallRenderFrame(*Level.MapLevel, *View.WallView,
                                     *Visibility.WallVisibilityResult,
                                     *Target.FrameBuffer,
                                     *Result.TexturedWallRenderResult,
-                                    RequireDrawnPixels.i = #False)
+                                    RequireDrawnPixels.i = #False,
+                                    *Anim.PicAnimFrame = 0)
   Protected spanCount.l
   Protected legacyBytes.q
   Protected textureBytes.q
@@ -281,6 +294,16 @@ Procedure.i TexturedWallRenderFrame(*Level.MapLevel, *View.WallView,
   Protected allocationCacheAdd.l = 0
   Protected failureText.s = ""
   Protected savedFailureText.s = ""
+  Protected animEnabled.l = 0
+  Protected animLevelTime.l = 0
+  Protected animTextureCycles.l = 0
+  Protected animFlatCycles.l = 0
+  Protected animTextureChanged.l = 0
+  Protected animFlatChanged.l = 0
+  Protected animOverlapEntries.l = 0
+  Protected animTranslatedWallRefs.l = 0
+  Protected animTableBytes.q = 0
+  Protected animTableHash.q = 0
 
   TexturedWallRenderSetError("")
   If *Result = 0
@@ -333,6 +356,19 @@ Procedure.i TexturedWallRenderFrame(*Level.MapLevel, *View.WallView,
   If *Visibility = 0 Or WallVisibilityIsValid(*Visibility) = #False
     TexturedWallRenderSetError("TexturedWallRenderFrame: wall visibility result is not initialized.")
     ProcedureReturn #False
+  EndIf
+  If *Anim <> 0 And PicAnimFrameIsValid(*Anim) = #False
+    TexturedWallRenderSetError("TexturedWallRenderFrame: supplied picture animation frame is not ready.")
+    ProcedureReturn #False
+  EndIf
+  If *Anim <> 0
+    If PicAnimGetStats(*Anim, @animEnabled, @animLevelTime, @animTextureCycles,
+                       @animFlatCycles, 0, @animOverlapEntries, 0,
+                       @animTextureChanged, 0, @animFlatChanged, 0,
+                       @animTableBytes, 0, @animTableHash) = #False
+      TexturedWallRenderSetError("TexturedWallRenderFrame: animation statistics read failed: " + PicAnimLastError())
+      ProcedureReturn #False
+    EndIf
   EndIf
 
   If WallViewGet(*View, @cameraX, @cameraY, @cameraHeading, @cameraViewZ) = #False
@@ -423,7 +459,7 @@ Procedure.i TexturedWallRenderFrame(*Level.MapLevel, *View.WallView,
 
   ; Used-texture cache from the already-decided M3-05 tier flags, while WAD open.
   cacheAttempted = #True
-  If WallTextureCacheBuild(*Level, *Textures, *Result\Plans, spanCount, @cache) = #False
+  If WallTextureCacheBuild(*Level, *Textures, *Result\Plans, spanCount, @cache, *Anim) = #False
     failureText = "TexturedWallRenderFrame texture cache build failed: " + WallTextureCacheLastError()
     Goto TexturedRenderFailure
   EndIf
@@ -433,6 +469,10 @@ Procedure.i TexturedWallRenderFrame(*Level.MapLevel, *View.WallView,
                               @cacheAllocations, @cacheTempBytes, @cachePlaneBytes,
                               @cachePeakBytes) = #False
     failureText = "TexturedWallRenderFrame cache statistics read failed: " + WallTextureCacheLastError()
+    Goto TexturedRenderFailure
+  EndIf
+  If WallTextureCacheGetAnimationStats(@cache, @animTranslatedWallRefs) = #False
+    failureText = "TexturedWallRenderFrame cache animation statistics read failed: " + WallTextureCacheLastError()
     Goto TexturedRenderFailure
   EndIf
 
@@ -450,7 +490,7 @@ Procedure.i TexturedWallRenderFrame(*Level.MapLevel, *View.WallView,
     *plan = *Result\Plans + planIndex * SizeOf(WallSpanPlan)
     *texturePlan = *Result\TexturePlans + planIndex * SizeOf(WallTextureSpanPlan)
     If WallTextureSpanPrepareChecked(*Level, *Textures, @cache, *plan,
-                                     cameraViewZ, *texturePlan) = #False
+                                     cameraViewZ, *texturePlan, *Anim) = #False
       failureText = "TexturedWallRenderFrame span " + Str(planIndex) +
                     " texture plan preparation failed: " + WallTextureCacheLastError()
       Goto TexturedRenderFailure
@@ -569,6 +609,16 @@ Procedure.i TexturedWallRenderFrame(*Level.MapLevel, *View.WallView,
   *Result\Hash = spanHash
   *Result\FrameWidth = #TEXTRENDER_FrameWidth
   *Result\FrameHeight = #TEXTRENDER_FrameHeight
+  *Result\AnimEnabled = animEnabled
+  *Result\AnimLevelTime = animLevelTime
+  *Result\AnimTextureCycles = animTextureCycles
+  *Result\AnimFlatCycles = animFlatCycles
+  *Result\AnimTextureChanged = animTextureChanged
+  *Result\AnimFlatChanged = animFlatChanged
+  *Result\AnimOverlapEntries = animOverlapEntries
+  *Result\AnimTranslatedWallRefs = animTranslatedWallRefs
+  *Result\AnimTableBytes = animTableBytes
+  *Result\AnimTableHash = animTableHash
   *Result\Ready = 1
   gTexturedRenderMain_LastError = ""
   ProcedureReturn #True
@@ -757,6 +807,32 @@ Procedure.s TexturedWallRenderGetHashText(*Result.TexturedWallRenderResult)
   EndIf
   gTexturedRenderMain_LastError = ""
   ProcedureReturn WallFrameHashHex64(*Result\Hash)
+EndProcedure
+
+; M4-06 frozen animation snapshot provenance. Legacy frames publish zeros.
+Procedure.i TexturedWallRenderGetAnimationStats(*Result.TexturedWallRenderResult,
+                                               *Enabled.Long, *LevelTime.Long,
+                                               *TextureCycles.Long, *FlatCycles.Long,
+                                               *TextureChanged.Long, *FlatChanged.Long,
+                                               *OverlapEntries.Long,
+                                               *TranslatedWallRefs.Long,
+                                               *TableBytes.Quad, *TableHash.Quad)
+  If TexturedWallRenderResultIsValid(*Result) = #False
+    TexturedWallRenderSetError("Textured wall render result is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Enabled <> 0 : PokeL(*Enabled, *Result\AnimEnabled) : EndIf
+  If *LevelTime <> 0 : PokeL(*LevelTime, *Result\AnimLevelTime) : EndIf
+  If *TextureCycles <> 0 : PokeL(*TextureCycles, *Result\AnimTextureCycles) : EndIf
+  If *FlatCycles <> 0 : PokeL(*FlatCycles, *Result\AnimFlatCycles) : EndIf
+  If *TextureChanged <> 0 : PokeL(*TextureChanged, *Result\AnimTextureChanged) : EndIf
+  If *FlatChanged <> 0 : PokeL(*FlatChanged, *Result\AnimFlatChanged) : EndIf
+  If *OverlapEntries <> 0 : PokeL(*OverlapEntries, *Result\AnimOverlapEntries) : EndIf
+  If *TranslatedWallRefs <> 0 : PokeL(*TranslatedWallRefs, *Result\AnimTranslatedWallRefs) : EndIf
+  If *TableBytes <> 0 : PokeQ(*TableBytes, *Result\AnimTableBytes) : EndIf
+  If *TableHash <> 0 : PokeQ(*TableHash, *Result\AnimTableHash) : EndIf
+  gTexturedRenderMain_LastError = ""
+  ProcedureReturn #True
 EndProcedure
 
 ; Deep numeric copy of the legacy M3-05 plan stored for a processed span.

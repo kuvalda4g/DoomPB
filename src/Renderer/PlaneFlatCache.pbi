@@ -35,6 +35,7 @@ CompilerIf Defined(DOOMPB_PLANEFLATCACHE_PBI, #PB_Constant) = 0
 #DOOMPB_PLANEFLATCACHE_PBI = 1
 
 XIncludeFile "../Graphics/Flat.pbi"
+XIncludeFile "../Graphics/PicAnimation.pbi"
 XIncludeFile "Planes.pbi"
 XIncludeFile "PlaneMapping.pbi"
 
@@ -58,6 +59,9 @@ Structure PlaneFlatCache
   LoadedFlats.l
   Allocations.l
   *Entries.PlaneFlatEntry
+  ; M4-06: requested source references that mapped to a different effective
+  ; flat. UniqueFlats/LoadedFlats count effective entries only.
+  TranslatedReferences.l
 EndStructure
 
 Global gPlaneFlatCache_LastError.s = ""
@@ -117,11 +121,13 @@ EndProcedure
 ; exact non-sky marked bands. Each unique FlatPic loads once; duplicate plane
 ; references increment RequestedReferences and reuse the entry.
 Procedure.i PlaneFlatCacheBuild(*Cache.PlaneFlatCache, *Flats.FlatCatalog,
-                                *Frame.PlaneFrame)
+                                *Frame.PlaneFrame, *Anim.PicAnimFrame = 0)
   Protected *record.PlaneRecord
   Protected planeIndex.l
   Protected used.l = 0
   Protected flatPic.l = 0
+  Protected effectivePic.l = 0
+  Protected translated.l = 0
   Protected entryIndex.i
   Protected *entry.PlaneFlatEntry
   Protected existing.i
@@ -156,6 +162,10 @@ Procedure.i PlaneFlatCacheBuild(*Cache.PlaneFlatCache, *Flats.FlatCatalog,
     PlaneFlatCacheSetError("PlaneFlatCacheBuild: no WAD is open; flats must load before WADClose.")
     ProcedureReturn #False
   EndIf
+  If *Anim <> 0 And PicAnimFrameIsValid(*Anim) = #False
+    PlaneFlatCacheSetError("PlaneFlatCacheBuild: supplied picture animation frame is not ready.")
+    ProcedureReturn #False
+  EndIf
   If *Frame\LastPlane < 0 Or *Frame\LastPlane > #PLANE_FLAT_CACHE_MaxEntries
     PlaneFlatCacheSetError("PlaneFlatCacheBuild: visplane count exceeds the flat cache budget.")
     ProcedureReturn #False
@@ -187,12 +197,22 @@ Procedure.i PlaneFlatCacheBuild(*Cache.PlaneFlatCache, *Flats.FlatCatalog,
       failureText = "PlaneFlatCacheBuild: visplane flat index is invalid: " + Str(flatPic) + "."
       Goto PlaneFlatCacheFailure
     EndIf
+    effectivePic = flatPic
+    If *Anim <> 0
+      If PicAnimFlatIndex(*Anim, flatPic, @effectivePic) = #False
+        failureText = "PlaneFlatCacheBuild: flat animation mapping failed: " + PicAnimLastError()
+        Goto PlaneFlatCacheFailure
+      EndIf
+    EndIf
     requested + 1
+    If effectivePic <> flatPic
+      translated + 1
+    EndIf
 
     existing = 0
     For entryIndex = 0 To uniqueCount - 1
       *entry = *Cache\Entries + Int(entryIndex) * SizeOf(PlaneFlatEntry)
-      If *entry\FlatIndex = flatPic
+      If *entry\FlatIndex = effectivePic
         *entry\RequestedReferences + 1
         existing = 1
         Break
@@ -207,7 +227,7 @@ Procedure.i PlaneFlatCacheBuild(*Cache.PlaneFlatCache, *Flats.FlatCatalog,
       Goto PlaneFlatCacheFailure
     EndIf
     *entry = *Cache\Entries + Int(uniqueCount) * SizeOf(PlaneFlatEntry)
-    *entry\FlatIndex = flatPic
+    *entry\FlatIndex = effectivePic
     *entry\RequestedReferences = 1
     *entry\Loaded = 0
     uniqueCount + 1
@@ -236,6 +256,7 @@ Procedure.i PlaneFlatCacheBuild(*Cache.PlaneFlatCache, *Flats.FlatCatalog,
   *Cache\UniqueFlats = uniqueCount
   *Cache\LoadedFlats = loadedCount
   *Cache\Allocations = 1 + loadedCount
+  *Cache\TranslatedReferences = translated
   gPlaneFlatCache_LastError = ""
   ProcedureReturn #True
 
@@ -313,6 +334,21 @@ Procedure.i PlaneFlatCacheGetStats(*Cache.PlaneFlatCache,
   EndIf
   If *Allocations <> 0
     PokeL(*Allocations, *Cache\Allocations)
+  EndIf
+  gPlaneFlatCache_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+; M4-06 read-only animation provenance: requested source references that mapped
+; to a different effective flat. Legacy frames always report 0.
+Procedure.i PlaneFlatCacheGetAnimationStats(*Cache.PlaneFlatCache,
+                                            *TranslatedReferences.Long)
+  If PlaneFlatCacheIsValid(*Cache) = #False
+    PlaneFlatCacheSetError("Plane flat cache animation statistics: cache is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *TranslatedReferences <> 0
+    PokeL(*TranslatedReferences, *Cache\TranslatedReferences)
   EndIf
   gPlaneFlatCache_LastError = ""
   ProcedureReturn #True

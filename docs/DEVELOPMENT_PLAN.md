@@ -343,12 +343,16 @@ Owner IWAD unchanged 12,408,292 bytes/MD5
 
 **Основные модули:** `Planes.pbi`, `Sprites.pbi`, расширение `Draw.pbi` и `RenderMain.pbi`.
 
-**Текущий статус:** M4-01, M4-02, M4-03, M4-03a, M4-04 and M4-05 PARTIAL
-development slices are present in the working tree; full M4 remains open. Version
-stays `0.3.0`. M4-04 is a static single-player Ultra-Violence sprite preview
-slice, not a running game. M4-05 adds a static, settled ready-state first-person
-weapon PSprites overlay and a diagnostic first-flash composite; neither is a
-gameplay tick, firing simulation, animation, HUD, weapon switch or release.
+**Текущий статус:** M4-01, M4-02, M4-03, M4-03a, M4-04, M4-05 and M4-06
+PARTIAL development slices are present in the working tree; full M4 remains open.
+Version stays `0.3.0`. M4-04 is a static single-player Ultra-Violence sprite
+preview slice, not a running game. M4-05 adds a static, settled ready-state
+first-person weapon PSprites overlay and a diagnostic first-flash composite;
+neither is a gameplay tick, firing simulation, animation, HUD, weapon switch or
+release. M4-06 adds the deterministic global texture/flat picture translation of
+`P_InitPicAnims`/`P_UpdateSpecials` at an explicit zero-to-max-tic leveltime; it
+does not add scrolling, switches/buttons, dynamic lights, sprite/PSprite
+animation, gameplay or a runtime animation loop.
 
 Actual Windows verification: M4-01 PL01-PL60 60 cases/214 assertions/0 failures;
 PI01-PI03 3/76/0; owner PI04 1/150/0; M4-02 SK01-SK48 48/349/0; SI01-SI03 3/140/0;
@@ -365,10 +369,25 @@ sweep 36 harness cases/2,592 assertions over 288/288 unique map/heading scenario
 116 zero-visible-world scenarios still drawing the pistol, per-scenario weapon
 writes min/max 2,084/2,084, aggregate 600,192 writes across 288 scenarios (not a
 per-frame maximum), maximum selected PATCH count 1, 63 cache posts, 259,752 work
-bytes and 9 allocations. Executable aggregate **1,062
-cases/7,957 assertions/0 failures** without IWAD and **1,198/13,087/0** with owner
-IWAD (M2 owner `36/240` replaces synthetic `35/221` once; sweep scenarios are
-separate from harness cases); full script **352/352** no-IWAD and **486/486**
+bytes and 9 allocations. M4-06 AN01-AN56 56/168/0; ANI01-ANI04 4/224/0 with two
+independent exact 64,000-byte full-frame oracles (masked base identity/t0/t8
+hashes `170D4D7B546D4BB0`, `A848BD73DB415CC7`, `A9DBB2F15E06FC2C`; overlay
+t0/t8 hashes `FA1E9E2C390BEEEF`, `E758AD772055DE51`); owner ANR01-ANR06
+6/675/0 with an independent raw directory/`TEXTURE1`/`TEXTURE2` audit
+(13 active cycles, 9 skipped, LCM 96), positive animated floor at E3M6 h0
+(LAVA4 76 -> LAVA1 73 / LAVA2 74; 13/13 independent raw flat+COLORMAP samples per
+phase) and an independent raw PATCH/COLORMAP wall sample (FIREBLU2 162 ->
+FIREBLU1 161 / FIREBLU2 162; 183/183, 188/188); animation-enabled owner sweep
+36 harness cases/2,880 assertions over 576/576 map/heading/tick tuples, 576
+repeated renders byte-identical, measured 64,000-byte frame pairs
+changed/identical=22/266, table changed pairs 288, no visible 263, visible but
+no frame diff 3 (263 + 22 + 3 = 288), visible flat pairs 22 (110,181 translated
+floor pixels across both phases), visible middle/top/bottom/masked 7/2/6/0,
+changed pixels min/max/total 1/11,536/56,350, texture/flat/total cycles 9/4/13,
+clamp rows/out-of-post masked 0/80, sprite 0/4, PSprite 0/0. Executable aggregate
+**1,122 cases/8,349 assertions/0 failures** without IWAD and **1,300/17,034/0**
+with owner IWAD (M2 owner `36/240` replaces synthetic `35/221` once; sweep scenarios are
+separate from harness cases); full script **381/381** no-IWAD and **523/523**
 owner-IWAD, both exit 0. Real GUI E1M1/E1M2/E4M1 `--show-planes`/`--show-sky`
 previews at 960x600 and the repaired E3M2/E4M3/E4M8 override views at 960x600
 closed with exit 0. M4-05 real GUI E1M1/E1M2/E4M1/E1M6 and pistol/shotgun/plasma/
@@ -405,7 +424,13 @@ counted bounded clamp. See `docs/tasks/M4_03A_OPEN_TASKS.md`.
   (type-based; producer identity not universally proven, limitation retained and
   not broadened), RC/RI/RR regression suites and a permanent 288-scenario owner
   sweep.
-- [ ] анимация текстур и flats: not implemented.
+- [x] анимация текстур и flats: PARTIAL M4-06 — ordered 22-row `animdefs[]`,
+  one-time cycle resolution, exact absolute-index `P_UpdateSpecials` formula,
+  frozen per-frame `texturetranslation`/`flattranslation`, effective wall/flat
+  cache selection, source-height opaque pegging vs effective-height masked
+  bottom pegging, `--leveltime`, synthetic AN/ANI suites and the 576-tuple owner
+  sweep. Scrolling, switch/button logic, dynamic lights and sprite/PSprite
+  animation remain out of scope.
 - [x] Оружие как overlay (PSprite rendering): PARTIAL M4-05 — static settled
   ready-state ps_weapon/ps_flash, pspritescale/iscale, signed PATCH offsets,
   half-unit texturemid, slot-zero rotation/flip, sector light at

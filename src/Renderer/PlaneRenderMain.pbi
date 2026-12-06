@@ -94,6 +94,7 @@ XIncludeFile "Planes.pbi"
 XIncludeFile "PlaneMapping.pbi"
 XIncludeFile "PlaneFlatCache.pbi"
 XIncludeFile "PlaneDraw.pbi"
+XIncludeFile "../Graphics/PicAnimation.pbi"
 XIncludeFile "SkyMapping.pbi"
 XIncludeFile "SkyTextureCache.pbi"
 XIncludeFile "SkyDraw.pbi"
@@ -462,6 +463,28 @@ Structure PlaneRenderResult
   PSpriteAllocations.l
   PSpriteFuzzStart.l
   PSpriteFuzzEnd.l
+  ; M4-06 frozen animation snapshot provenance. Legacy frames publish zeros.
+  AnimEnabled.l
+  AnimLevelTime.l
+  AnimTextureCycles.l
+  AnimFlatCycles.l
+  AnimTextureMapped.l
+  AnimTextureChanged.l
+  AnimFlatMapped.l
+  AnimFlatChanged.l
+  AnimOverlapEntries.l
+  AnimTranslatedWallRefs.l
+  AnimTranslatedMiddle.l
+  AnimTranslatedTop.l
+  AnimTranslatedBottom.l
+  AnimTranslatedFlatRefs.l
+  AnimTranslatedFlatPixels.l
+  AnimTranslatedFloorPixels.l
+  AnimTranslatedCeilingPixels.l
+  AnimTranslatedMaskedRefs.l
+  AnimAllocations.l
+  AnimTableBytes.q
+  AnimTableHash.q
 EndStructure
 
 Global gPlaneRenderMain_LastError.s = ""
@@ -710,7 +733,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                              *Sky.SkyConfig = 0,
                              *Masked.MaskedRenderConfig = 0,
                              *Sprite.SpriteRenderConfig = 0,
-                             *PSprite.PSpriteRenderConfig = 0)
+                             *PSprite.PSpriteRenderConfig = 0,
+                             *Anim.PicAnimFrame = 0)
   Protected cameraX.l = 0
   Protected cameraY.l = 0
   Protected cameraHeading.q = 0
@@ -978,6 +1002,24 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   Protected pspriteFuzzStart.l = 0
   Protected pspriteWorkBytes.q = 0
   Protected pspriteAllocCount.l = 0
+  ; M4-06 animation snapshot locals.
+  Protected animEnabled.l = 0
+  Protected animLevelTime.l = 0
+  Protected animTextureCycles.l = 0
+  Protected animFlatCycles.l = 0
+  Protected animTextureMapped.l = 0
+  Protected animTextureChanged.l = 0
+  Protected animFlatMapped.l = 0
+  Protected animFlatChanged.l = 0
+  Protected animOverlapEntries.l = 0
+  Protected animTranslatedWallRefs.l = 0
+  Protected animTranslatedMiddle.l = 0
+  Protected animTranslatedTop.l = 0
+  Protected animTranslatedBottom.l = 0
+  Protected maskedTranslatedRefs.l = 0
+  Protected animAllocations.l = 0
+  Protected animTableBytes.q = 0
+  Protected animTableHash.q = 0
 
   ; Counters copied from the caller-owned plane/timeline frames before reset.
   Protected visplanes.l = 0
@@ -1186,6 +1228,20 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
         ProcedureReturn #False
       EndIf
       *pspriteConfigPtr = *PSprite
+    EndIf
+  EndIf
+  If *Anim <> 0
+    If PicAnimFrameIsValid(*Anim) = #False
+      PlaneRenderSetError("PlaneRenderFrame: supplied picture animation frame is not ready.")
+      ProcedureReturn #False
+    EndIf
+    If PicAnimGetStats(*Anim, @animEnabled, @animLevelTime, @animTextureCycles,
+                       @animFlatCycles, 0, @animOverlapEntries,
+                       @animTextureMapped, @animTextureChanged,
+                       @animFlatMapped, @animFlatChanged, @animAllocations,
+                       @animTableBytes, 0, @animTableHash) = #False
+      PlaneRenderSetError("PlaneRenderFrame: animation statistics read failed: " + PicAnimLastError())
+      ProcedureReturn #False
     EndIf
   EndIf
 
@@ -1436,7 +1492,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
 
   ; Used-texture cache built from the already-decided M3-05 tier flags, while WAD open.
   cacheStarted = #True
-  If WallTextureCacheBuild(*Level, *Textures, *Result\Plans, spanCount, @cache) = #False
+  If WallTextureCacheBuild(*Level, *Textures, *Result\Plans, spanCount, @cache, *Anim) = #False
     failureText = "PlaneRenderFrame texture cache build failed: " + WallTextureCacheLastError()
     Goto PlaneRenderFailure
   EndIf
@@ -1446,6 +1502,12 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                               @cacheAllocations, @cacheTempBytes, @cachePlaneBytes,
                               @cachePeakBytes) = #False
     failureText = "PlaneRenderFrame texture-cache statistics read failed: " + WallTextureCacheLastError()
+    Goto PlaneRenderFailure
+  EndIf
+  If WallTextureCacheGetAnimationStats(@cache, @animTranslatedWallRefs,
+                                       @animTranslatedMiddle, @animTranslatedTop,
+                                       @animTranslatedBottom) = #False
+    failureText = "PlaneRenderFrame texture-cache animation statistics read failed: " + WallTextureCacheLastError()
     Goto PlaneRenderFailure
   EndIf
 
@@ -1471,7 +1533,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     *plan = *Result\Plans + texturePlanCount * SizeOf(WallSpanPlan)
     *texturePlan = *Result\TexturePlans + texturePlanCount * SizeOf(WallTextureSpanPlan)
     If WallTextureSpanPrepareChecked(*Level, *Textures, @cache, *plan,
-                                     cameraViewZ, *texturePlan) = #False
+                                     cameraViewZ, *texturePlan, *Anim) = #False
       failureText = "PlaneRenderFrame span " + Str(texturePlanCount) +
                     " texture plan preparation failed: " + WallTextureCacheLastError()
       Goto PlaneRenderFailure
@@ -1505,6 +1567,11 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                                   @maskedCachePeakBytes,
                                   @maskedCacheAllocCount) = #False
       failureText = "PlaneRenderFrame masked cache statistics read failed: " +
+                    MaskedTextureCacheLastError()
+      Goto PlaneRenderFailure
+    EndIf
+    If MaskedTextureCacheGetAnimationStats(@maskedCache, @maskedTranslatedRefs) = #False
+      failureText = "PlaneRenderFrame masked cache animation statistics read failed: " +
                     MaskedTextureCacheLastError()
       Goto PlaneRenderFailure
     EndIf
@@ -1629,7 +1696,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   EndIf
   ; Load only unique, actually used, non-sky flats while the resolved WAD is open.
   flatCacheStarted = #True
-  If PlaneFlatCacheBuild(@flatsCache, *Flats, @planeFrame) = #False
+  If PlaneFlatCacheBuild(@flatsCache, *Flats, @planeFrame, *Anim) = #False
     failureText = "PlaneRenderFrame flat cache build failed: " + PlaneFlatCacheLastError()
     Goto PlaneRenderFailure
   EndIf
@@ -1652,7 +1719,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   EndIf
   If PlaneDrawPlanes(@planeFrame, @flatsCache, *Colormap, @zlight,
                      @frame, *coverage, @planeTally, *Trace,
-                     *skyContextPtr, *planeCoveragePtr) = #False
+                     *skyContextPtr, *planeCoveragePtr, *Anim) = #False
     failureText = "PlaneRenderFrame plane drawing failed: " + PlaneDrawLastError()
     Goto PlaneRenderFailure
   EndIf
@@ -2505,6 +2572,27 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     EndIf
   EndIf
   *Result\Ready = 1
+  *Result\AnimEnabled = animEnabled
+  *Result\AnimLevelTime = animLevelTime
+  *Result\AnimTextureCycles = animTextureCycles
+  *Result\AnimFlatCycles = animFlatCycles
+  *Result\AnimTextureMapped = animTextureMapped
+  *Result\AnimTextureChanged = animTextureChanged
+  *Result\AnimFlatMapped = animFlatMapped
+  *Result\AnimFlatChanged = animFlatChanged
+  *Result\AnimOverlapEntries = animOverlapEntries
+  *Result\AnimTranslatedWallRefs = animTranslatedWallRefs
+  *Result\AnimTranslatedMiddle = animTranslatedMiddle
+  *Result\AnimTranslatedTop = animTranslatedTop
+  *Result\AnimTranslatedBottom = animTranslatedBottom
+  *Result\AnimTranslatedFlatRefs = planeTally\TranslatedFlatReferences
+  *Result\AnimTranslatedFlatPixels = planeTally\TranslatedFlatPixels
+  *Result\AnimTranslatedFloorPixels = planeTally\TranslatedFloorPixels
+  *Result\AnimTranslatedCeilingPixels = planeTally\TranslatedCeilingPixels
+  *Result\AnimTranslatedMaskedRefs = maskedTranslatedRefs
+  *Result\AnimAllocations = animAllocations
+  *Result\AnimTableBytes = animTableBytes
+  *Result\AnimTableHash = animTableHash
 
   ; Release local owning objects after publication; caller plane/timeline and
   ; visibility result are reset exactly once. Coverage is private bytes.
@@ -3617,6 +3705,54 @@ Structure PSpriteRenderStats
   FuzzStart.l
   FuzzEnd.l
 EndStructure
+
+; M4-06 animation snapshot provenance published by PlaneRenderFrame. Legacy
+; frames report Enabled=0 and zero tables; numeric copy only.
+Procedure.i PlaneRenderGetAnimationStats(*Result.PlaneRenderResult,
+                                         *Enabled.Long, *LevelTime.Long,
+                                         *TextureCycles.Long, *FlatCycles.Long,
+                                         *TextureMapped.Long, *TextureChanged.Long,
+                                         *FlatMapped.Long, *FlatChanged.Long,
+                                         *OverlapEntries.Long,
+                                         *TranslatedFlatRefs.Long,
+                                         *Allocations.Long,
+                                         *TableBytes.Quad, *TableHash.Quad,
+                                         *TranslatedWallRefs.Long = 0,
+                                         *TranslatedMiddle.Long = 0,
+                                         *TranslatedTop.Long = 0,
+                                         *TranslatedBottom.Long = 0,
+                                         *TranslatedFlatPixels.Long = 0,
+                                         *TranslatedFloorPixels.Long = 0,
+                                         *TranslatedCeilingPixels.Long = 0,
+                                         *TranslatedMaskedRefs.Long = 0)
+  If PlaneRenderResultIsValid(*Result) = #False
+    PlaneRenderSetError("Plane render animation statistics: result is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Enabled <> 0 : PokeL(*Enabled, *Result\AnimEnabled) : EndIf
+  If *LevelTime <> 0 : PokeL(*LevelTime, *Result\AnimLevelTime) : EndIf
+  If *TextureCycles <> 0 : PokeL(*TextureCycles, *Result\AnimTextureCycles) : EndIf
+  If *FlatCycles <> 0 : PokeL(*FlatCycles, *Result\AnimFlatCycles) : EndIf
+  If *TextureMapped <> 0 : PokeL(*TextureMapped, *Result\AnimTextureMapped) : EndIf
+  If *TextureChanged <> 0 : PokeL(*TextureChanged, *Result\AnimTextureChanged) : EndIf
+  If *FlatMapped <> 0 : PokeL(*FlatMapped, *Result\AnimFlatMapped) : EndIf
+  If *FlatChanged <> 0 : PokeL(*FlatChanged, *Result\AnimFlatChanged) : EndIf
+  If *OverlapEntries <> 0 : PokeL(*OverlapEntries, *Result\AnimOverlapEntries) : EndIf
+  If *TranslatedFlatRefs <> 0 : PokeL(*TranslatedFlatRefs, *Result\AnimTranslatedFlatRefs) : EndIf
+  If *Allocations <> 0 : PokeL(*Allocations, *Result\AnimAllocations) : EndIf
+  If *TableBytes <> 0 : PokeQ(*TableBytes, *Result\AnimTableBytes) : EndIf
+  If *TableHash <> 0 : PokeQ(*TableHash, *Result\AnimTableHash) : EndIf
+  If *TranslatedWallRefs <> 0 : PokeL(*TranslatedWallRefs, *Result\AnimTranslatedWallRefs) : EndIf
+  If *TranslatedMiddle <> 0 : PokeL(*TranslatedMiddle, *Result\AnimTranslatedMiddle) : EndIf
+  If *TranslatedTop <> 0 : PokeL(*TranslatedTop, *Result\AnimTranslatedTop) : EndIf
+  If *TranslatedBottom <> 0 : PokeL(*TranslatedBottom, *Result\AnimTranslatedBottom) : EndIf
+  If *TranslatedFlatPixels <> 0 : PokeL(*TranslatedFlatPixels, *Result\AnimTranslatedFlatPixels) : EndIf
+  If *TranslatedFloorPixels <> 0 : PokeL(*TranslatedFloorPixels, *Result\AnimTranslatedFloorPixels) : EndIf
+  If *TranslatedCeilingPixels <> 0 : PokeL(*TranslatedCeilingPixels, *Result\AnimTranslatedCeilingPixels) : EndIf
+  If *TranslatedMaskedRefs <> 0 : PokeL(*TranslatedMaskedRefs, *Result\AnimTranslatedMaskedRefs) : EndIf
+  gPlaneRenderMain_LastError = ""
+  ProcedureReturn #True
+EndProcedure
 
 ; M4-05 PSprite statistics. Numeric copy only; no WAD/catalog/frame/cache
 ; pointer is published by this getter.

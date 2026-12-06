@@ -77,6 +77,7 @@ XIncludeFile "WallTextureMapping.pbi"
 XIncludeFile "../Graphics/Texture.pbi"
 XIncludeFile "../Graphics/Palette.pbi"
 XIncludeFile "../Graphics/Patch.pbi"
+XIncludeFile "../Graphics/PicAnimation.pbi"
 XIncludeFile "../WAD/WAD.pbi"
 XIncludeFile "WallLighting.pbi"
 
@@ -114,6 +115,12 @@ Structure WallTextureCache
   TempBytes.q
   PlaneBytes.q
   PeakBytes.q
+  ; M4-06 painted-tier references whose source texture mapped to a different
+  ; effective frame. Zero when animation is not supplied.
+  TranslatedReferences.l
+  TranslatedMiddle.l
+  TranslatedTop.l
+  TranslatedBottom.l
 EndStructure
 
 Global gWallTextureCache_LastError.s = ""
@@ -336,7 +343,8 @@ EndProcedure
 
 Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
                                   *Plans.WallSpanPlan, PlanCount.l,
-                                  *Cache.WallTextureCache)
+                                  *Cache.WallTextureCache,
+                                  *Anim.PicAnimFrame = 0)
   Protected tempCapacity.l
   Protected tempBytes.q
   Protected tempMemory.i = 0
@@ -348,8 +356,13 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
   Protected planSidedef.l = 0
   Protected present.l = 0
   Protected catalogIndex.l = #WALLTEXCACHE_NoTexture
+  Protected effectiveIndex.l = #WALLTEXCACHE_NoTexture
   Protected requestedReferences.l = 0
   Protected reusedReferences.l = 0
+  Protected translatedReferences.l = 0
+  Protected translatedMiddle.l = 0
+  Protected translatedTop.l = 0
+  Protected translatedBottom.l = 0
   Protected maskedMidSpans.l = 0
   Protected composedTextures.l = 0
   Protected shortTextures.l = 0
@@ -383,6 +396,10 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
   EndIf
   If *Textures = 0 Or *Textures\Magic <> #TEXTURE_CatalogMagic
     WallTextureCacheSetError("Wall texture cache: texture catalog is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Anim <> 0 And PicAnimFrameIsValid(*Anim) = #False
+    WallTextureCacheSetError("Wall texture cache: supplied picture animation frame is not ready.")
     ProcedureReturn #False
   EndIf
   If PlanCount < 0 Or PlanCount > #WALLTEXCACHE_MaxPlans
@@ -439,9 +456,20 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
         failureText = "Wall texture cache plan " + Str(planIndex) + " top tier is true but its top slot resolves absent."
         Goto WallTextureCacheFailure
       EndIf
+      effectiveIndex = catalogIndex
+      If *Anim <> 0
+        If PicAnimTextureIndex(*Anim, catalogIndex, @effectiveIndex) = #False
+          failureText = "Wall texture cache plan " + Str(planIndex) + " top animation mapping failed: " + PicAnimLastError()
+          Goto WallTextureCacheFailure
+        EndIf
+      EndIf
+      If effectiveIndex <> catalogIndex
+        translatedTop + 1
+        translatedReferences + 1
+      EndIf
       alreadyPresent = #False
       For searchIndex = 0 To uniqueCount - 1
-        If PeekL(tempMemory + searchIndex * SizeOf(Long)) = catalogIndex
+        If PeekL(tempMemory + searchIndex * SizeOf(Long)) = effectiveIndex
           alreadyPresent = #True
           Break
         EndIf
@@ -453,7 +481,7 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
           failureText = "Wall texture cache unique texture count exceeds checked capacity/budget."
           Goto WallTextureCacheFailure
         EndIf
-        PokeL(tempMemory + uniqueCount * SizeOf(Long), catalogIndex)
+        PokeL(tempMemory + uniqueCount * SizeOf(Long), effectiveIndex)
         uniqueCount + 1
       EndIf
     EndIf
@@ -469,9 +497,20 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
         failureText = "Wall texture cache plan " + Str(planIndex) + " bottom tier is true but its bottom slot resolves absent."
         Goto WallTextureCacheFailure
       EndIf
+      effectiveIndex = catalogIndex
+      If *Anim <> 0
+        If PicAnimTextureIndex(*Anim, catalogIndex, @effectiveIndex) = #False
+          failureText = "Wall texture cache plan " + Str(planIndex) + " bottom animation mapping failed: " + PicAnimLastError()
+          Goto WallTextureCacheFailure
+        EndIf
+      EndIf
+      If effectiveIndex <> catalogIndex
+        translatedBottom + 1
+        translatedReferences + 1
+      EndIf
       alreadyPresent = #False
       For searchIndex = 0 To uniqueCount - 1
-        If PeekL(tempMemory + searchIndex * SizeOf(Long)) = catalogIndex
+        If PeekL(tempMemory + searchIndex * SizeOf(Long)) = effectiveIndex
           alreadyPresent = #True
           Break
         EndIf
@@ -483,7 +522,7 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
           failureText = "Wall texture cache unique texture count exceeds checked capacity/budget."
           Goto WallTextureCacheFailure
         EndIf
-        PokeL(tempMemory + uniqueCount * SizeOf(Long), catalogIndex)
+        PokeL(tempMemory + uniqueCount * SizeOf(Long), effectiveIndex)
         uniqueCount + 1
       EndIf
     EndIf
@@ -499,9 +538,20 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
         failureText = "Wall texture cache plan " + Str(planIndex) + " one-sided middle tier is true but its middle slot resolves absent."
         Goto WallTextureCacheFailure
       EndIf
+      effectiveIndex = catalogIndex
+      If *Anim <> 0
+        If PicAnimTextureIndex(*Anim, catalogIndex, @effectiveIndex) = #False
+          failureText = "Wall texture cache plan " + Str(planIndex) + " middle animation mapping failed: " + PicAnimLastError()
+          Goto WallTextureCacheFailure
+        EndIf
+      EndIf
+      If effectiveIndex <> catalogIndex
+        translatedMiddle + 1
+        translatedReferences + 1
+      EndIf
       alreadyPresent = #False
       For searchIndex = 0 To uniqueCount - 1
-        If PeekL(tempMemory + searchIndex * SizeOf(Long)) = catalogIndex
+        If PeekL(tempMemory + searchIndex * SizeOf(Long)) = effectiveIndex
           alreadyPresent = #True
           Break
         EndIf
@@ -513,7 +563,7 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
           failureText = "Wall texture cache unique texture count exceeds checked capacity/budget."
           Goto WallTextureCacheFailure
         EndIf
-        PokeL(tempMemory + uniqueCount * SizeOf(Long), catalogIndex)
+        PokeL(tempMemory + uniqueCount * SizeOf(Long), effectiveIndex)
         uniqueCount + 1
       EndIf
     EndIf
@@ -658,6 +708,10 @@ Procedure.i WallTextureCacheBuild(*Level.MapLevel, *Textures.TextureCatalog,
   *Cache\TempBytes = Int(tempBytes)
   *Cache\PlaneBytes = planeBytes
   *Cache\PeakBytes = peakBytes
+  *Cache\TranslatedReferences = translatedReferences
+  *Cache\TranslatedMiddle = translatedMiddle
+  *Cache\TranslatedTop = translatedTop
+  *Cache\TranslatedBottom = translatedBottom
   *Cache\Count = composedTextures
   *Cache\Ready = 1
   gWallTextureCache_LastError = ""
@@ -824,6 +878,33 @@ Procedure.i WallTextureCacheGetStats(*Cache.WallTextureCache,
   ProcedureReturn #True
 EndProcedure
 
+; M4-06 provenance: painted-tier references translated by the effective cache
+; selector. Zero for legacy frames.
+Procedure.i WallTextureCacheGetAnimationStats(*Cache.WallTextureCache,
+                                              *TranslatedReferences.Long,
+                                              *TranslatedMiddle.Long = 0,
+                                              *TranslatedTop.Long = 0,
+                                              *TranslatedBottom.Long = 0)
+  If WallTextureCacheIsValid(*Cache) = #False
+    WallTextureCacheSetError("Wall texture cache animation statistics: cache is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *TranslatedReferences <> 0
+    PokeL(*TranslatedReferences, *Cache\TranslatedReferences)
+  EndIf
+  If *TranslatedMiddle <> 0
+    PokeL(*TranslatedMiddle, *Cache\TranslatedMiddle)
+  EndIf
+  If *TranslatedTop <> 0
+    PokeL(*TranslatedTop, *Cache\TranslatedTop)
+  EndIf
+  If *TranslatedBottom <> 0
+    PokeL(*TranslatedBottom, *Cache\TranslatedBottom)
+  EndIf
+  gWallTextureCache_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
 ; ---------------------------------------------------------------------------
 ; Per-span textured material/pegging preparation (numeric only)
 ; ---------------------------------------------------------------------------
@@ -875,6 +956,17 @@ Structure WallTextureSpanPlan
   MaskedShortHeight.l
   HasPaintedTier.l
   SegmentTextured.l
+  ; M4-06 animation provenance: raw source catalog IDs and source peg heights
+  ; are kept separate from the effective painted fields above. All NoTexture in
+  ; legacy frames.
+  MidSourceIndex.l
+  TopSourceIndex.l
+  BottomSourceIndex.l
+  MaskedSourceIndex.l
+  MidSourceHeight.l
+  TopSourceHeight.l
+  MaskedSourceHeight.l
+  AnimationTranslated.l
 EndStructure
 
 Procedure.i WallTextureSpanPlanIsReady(*Plan.WallTextureSpanPlan)
@@ -904,6 +996,10 @@ Procedure.i WallTextureSpanPlanReset(*Plan.WallTextureSpanPlan)
   *Plan\MidCacheSlot = #WALLTEXSPAN_NoCacheSlot
   *Plan\TopCacheSlot = #WALLTEXSPAN_NoCacheSlot
   *Plan\BottomCacheSlot = #WALLTEXSPAN_NoCacheSlot
+  *Plan\MidSourceIndex = #WALLTEXSPAN_NoTexture
+  *Plan\TopSourceIndex = #WALLTEXSPAN_NoTexture
+  *Plan\BottomSourceIndex = #WALLTEXSPAN_NoTexture
+  *Plan\MaskedSourceIndex = #WALLTEXSPAN_NoTexture
   gWallTextureCache_LastError = ""
   ProcedureReturn #True
 EndProcedure
@@ -918,7 +1014,8 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
                                           *Cache.WallTextureCache,
                                           *Plan.WallSpanPlan,
                                           ViewZFixed.l,
-                                          *TexturePlan.WallTextureSpanPlan)
+                                          *TexturePlan.WallTextureSpanPlan,
+                                          *Anim.PicAnimFrame = 0)
   Protected planSidedef.l = 0
   Protected segV1.l = 0
   Protected segV2.l = 0
@@ -940,10 +1037,14 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
   Protected sideSector.l = 0
   Protected present.l = 0
   Protected catalogIndex.l = #WALLTEXSPAN_NoTexture
+  Protected effectiveIndex.l = #WALLTEXSPAN_NoTexture
   Protected maskedPresent.l = 0
   Protected maskedIndex.l = #WALLTEXSPAN_NoTexture
+  Protected maskedEffective.l = #WALLTEXSPAN_NoTexture
   Protected catalogWidth.l = 0
   Protected catalogHeight.l = 0
+  Protected sourceWidth.l = 0
+  Protected sourceHeight.l = 0
   Protected patchCount.l = 0
   Protected entryCatalogIndex.l = 0
   Protected entryWidth.l = 0
@@ -983,6 +1084,10 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
   EndIf
   If *Cache = 0 Or WallTextureCacheIsValid(*Cache) = #False
     WallTextureCacheSetError("Wall texture span preparation: texture cache is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Anim <> 0 And PicAnimFrameIsValid(*Anim) = #False
+    WallTextureCacheSetError("Wall texture span preparation: supplied picture animation frame is not ready.")
     ProcedureReturn #False
   EndIf
   If *Plan = 0 Or WallSpanPlanIsReady(*Plan) = #False
@@ -1043,14 +1148,34 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span middle tier is true but the middle slot resolves absent."
       Goto WallTextureSpanPrepareFailure
     EndIf
-    If TextureCatalogGetProperties(*Textures, Int(catalogIndex), @catalogWidth,
+    effectiveIndex = catalogIndex
+    If *Anim <> 0
+      If PicAnimTextureIndex(*Anim, catalogIndex, @effectiveIndex) = #False
+        failureText = "Wall texture span middle animation mapping failed: " + PicAnimLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+    EndIf
+    If TextureCatalogGetProperties(*Textures, Int(effectiveIndex), @catalogWidth,
                                    @catalogHeight, 0, 0, @patchCount, 0) = #False
       failureText = "Wall texture span cannot read middle texture properties: " + TextureDefsLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    cacheSlot = WallTextureCacheFindIndex(*Cache, catalogIndex)
+    ; r_segs.c uses textureheight[sidedef->midtexture] (the SOURCE definition)
+    ; for the one-sided ML_DONTPEGBOTTOM formula even when the painted frame is
+    ; translated.
+    If effectiveIndex <> catalogIndex
+      If TextureCatalogGetProperties(*Textures, Int(catalogIndex), @sourceWidth,
+                                     @sourceHeight, 0, 0, @patchCount, 0) = #False
+        failureText = "Wall texture span cannot read source middle texture properties: " + TextureDefsLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+    Else
+      sourceWidth = catalogWidth
+      sourceHeight = catalogHeight
+    EndIf
+    cacheSlot = WallTextureCacheFindIndex(*Cache, effectiveIndex)
     If cacheSlot < 0
-      failureText = "Wall texture span middle texture " + Str(catalogIndex) + " is not composed in the cache: " + WallTextureCacheLastError()
+      failureText = "Wall texture span middle texture " + Str(effectiveIndex) + " is not composed in the cache: " + WallTextureCacheLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
     If WallTextureCacheEntryGet(*Cache, cacheSlot, @entryCatalogIndex, @entryWidth,
@@ -1059,7 +1184,7 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span middle cache entry access failed: " + WallTextureCacheLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    If entryCatalogIndex <> catalogIndex Or entryWidth <> catalogWidth Or entryHeight <> catalogHeight
+    If entryCatalogIndex <> effectiveIndex Or entryWidth <> catalogWidth Or entryHeight <> catalogHeight
       failureText = "Wall texture span middle cache metadata disagrees with the catalog definition."
       Goto WallTextureSpanPrepareFailure
     EndIf
@@ -1067,8 +1192,8 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span middle width mask disagrees with the cache's R_InitTextures mask."
       Goto WallTextureSpanPrepareFailure
     EndIf
-    If WallTextureHeightFixedChecked(entryHeight, @fixedHeight) = #False
-      failureText = "Wall texture span middle height conversion failed: " + WallTextureMappingLastError()
+    If WallTextureHeightFixedChecked(sourceHeight, @fixedHeight) = #False
+      failureText = "Wall texture span middle source height conversion failed: " + WallTextureMappingLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
     If WallTextureMidOneSidedChecked(*Plan\WorldTopRaw, *Plan\FrontFloorFixed,
@@ -1077,7 +1202,12 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span one-sided middle pegging failed: " + WallTextureMappingLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    *TexturePlan\MidTextureIndex = catalogIndex
+    *TexturePlan\MidTextureIndex = effectiveIndex
+    *TexturePlan\MidSourceIndex = catalogIndex
+    *TexturePlan\MidSourceHeight = sourceHeight
+    If effectiveIndex <> catalogIndex
+      *TexturePlan\AnimationTranslated = 1
+    EndIf
     *TexturePlan\MidCacheSlot = cacheSlot
     *TexturePlan\MidTextureMid = textureMid
     *TexturePlan\MidWidth = entryWidth
@@ -1097,14 +1227,33 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span top tier is true but the top slot resolves absent."
       Goto WallTextureSpanPrepareFailure
     EndIf
-    If TextureCatalogGetProperties(*Textures, Int(catalogIndex), @catalogWidth,
+    effectiveIndex = catalogIndex
+    If *Anim <> 0
+      If PicAnimTextureIndex(*Anim, catalogIndex, @effectiveIndex) = #False
+        failureText = "Wall texture span top animation mapping failed: " + PicAnimLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+    EndIf
+    If TextureCatalogGetProperties(*Textures, Int(effectiveIndex), @catalogWidth,
                                    @catalogHeight, 0, 0, @patchCount, 0) = #False
       failureText = "Wall texture span cannot read top texture properties: " + TextureDefsLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    cacheSlot = WallTextureCacheFindIndex(*Cache, catalogIndex)
+    ; r_segs.c upper default pegging uses textureheight[sidedef->toptexture]
+    ; (the SOURCE definition), not the translated frame height.
+    If effectiveIndex <> catalogIndex
+      If TextureCatalogGetProperties(*Textures, Int(catalogIndex), @sourceWidth,
+                                     @sourceHeight, 0, 0, @patchCount, 0) = #False
+        failureText = "Wall texture span cannot read source top texture properties: " + TextureDefsLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+    Else
+      sourceWidth = catalogWidth
+      sourceHeight = catalogHeight
+    EndIf
+    cacheSlot = WallTextureCacheFindIndex(*Cache, effectiveIndex)
     If cacheSlot < 0
-      failureText = "Wall texture span top texture " + Str(catalogIndex) + " is not composed in the cache."
+      failureText = "Wall texture span top texture " + Str(effectiveIndex) + " is not composed in the cache."
       Goto WallTextureSpanPrepareFailure
     EndIf
     If WallTextureCacheEntryGet(*Cache, cacheSlot, @entryCatalogIndex, @entryWidth,
@@ -1113,7 +1262,7 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span top cache entry access failed: " + WallTextureCacheLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    If entryCatalogIndex <> catalogIndex Or entryWidth <> catalogWidth Or entryHeight <> catalogHeight
+    If entryCatalogIndex <> effectiveIndex Or entryWidth <> catalogWidth Or entryHeight <> catalogHeight
       failureText = "Wall texture span top cache metadata disagrees with the catalog definition."
       Goto WallTextureSpanPrepareFailure
     EndIf
@@ -1121,8 +1270,8 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span top width mask disagrees with the cache's R_InitTextures mask."
       Goto WallTextureSpanPrepareFailure
     EndIf
-    If WallTextureHeightFixedChecked(entryHeight, @fixedHeight) = #False
-      failureText = "Wall texture span top height conversion failed: " + WallTextureMappingLastError()
+    If WallTextureHeightFixedChecked(sourceHeight, @fixedHeight) = #False
+      failureText = "Wall texture span top source height conversion failed: " + WallTextureMappingLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
     If WallTextureMidUpperChecked(*Plan\WorldTopRaw, *Plan\BackCeilingFixed,
@@ -1131,7 +1280,12 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span upper pegging failed: " + WallTextureMappingLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    *TexturePlan\TopTextureIndex = catalogIndex
+    *TexturePlan\TopTextureIndex = effectiveIndex
+    *TexturePlan\TopSourceIndex = catalogIndex
+    *TexturePlan\TopSourceHeight = sourceHeight
+    If effectiveIndex <> catalogIndex
+      *TexturePlan\AnimationTranslated = 1
+    EndIf
     *TexturePlan\TopCacheSlot = cacheSlot
     *TexturePlan\TopTextureMid = textureMid
     *TexturePlan\TopWidth = entryWidth
@@ -1151,14 +1305,21 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span bottom tier is true but the bottom slot resolves absent."
       Goto WallTextureSpanPrepareFailure
     EndIf
-    If TextureCatalogGetProperties(*Textures, Int(catalogIndex), @catalogWidth,
+    effectiveIndex = catalogIndex
+    If *Anim <> 0
+      If PicAnimTextureIndex(*Anim, catalogIndex, @effectiveIndex) = #False
+        failureText = "Wall texture span bottom animation mapping failed: " + PicAnimLastError()
+        Goto WallTextureSpanPrepareFailure
+      EndIf
+    EndIf
+    If TextureCatalogGetProperties(*Textures, Int(effectiveIndex), @catalogWidth,
                                    @catalogHeight, 0, 0, @patchCount, 0) = #False
       failureText = "Wall texture span cannot read bottom texture properties: " + TextureDefsLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    cacheSlot = WallTextureCacheFindIndex(*Cache, catalogIndex)
+    cacheSlot = WallTextureCacheFindIndex(*Cache, effectiveIndex)
     If cacheSlot < 0
-      failureText = "Wall texture span bottom texture " + Str(catalogIndex) + " is not composed in the cache."
+      failureText = "Wall texture span bottom texture " + Str(effectiveIndex) + " is not composed in the cache."
       Goto WallTextureSpanPrepareFailure
     EndIf
     If WallTextureCacheEntryGet(*Cache, cacheSlot, @entryCatalogIndex, @entryWidth,
@@ -1167,7 +1328,7 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span bottom cache entry access failed: " + WallTextureCacheLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    If entryCatalogIndex <> catalogIndex Or entryWidth <> catalogWidth Or entryHeight <> catalogHeight
+    If entryCatalogIndex <> effectiveIndex Or entryWidth <> catalogWidth Or entryHeight <> catalogHeight
       failureText = "Wall texture span bottom cache metadata disagrees with the catalog definition."
       Goto WallTextureSpanPrepareFailure
     EndIf
@@ -1180,7 +1341,11 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
       failureText = "Wall texture span lower pegging failed: " + WallTextureMappingLastError()
       Goto WallTextureSpanPrepareFailure
     EndIf
-    *TexturePlan\BottomTextureIndex = catalogIndex
+    *TexturePlan\BottomTextureIndex = effectiveIndex
+    *TexturePlan\BottomSourceIndex = catalogIndex
+    If effectiveIndex <> catalogIndex
+      *TexturePlan\AnimationTranslated = 1
+    EndIf
     *TexturePlan\BottomCacheSlot = cacheSlot
     *TexturePlan\BottomTextureMid = textureMid
     *TexturePlan\BottomWidth = entryWidth
@@ -1201,12 +1366,36 @@ Procedure.i WallTextureSpanPrepareChecked(*Level.MapLevel,
     EndIf
     *TexturePlan\MaskedMidIndex = maskedIndex
     If maskedPresent <> 0
+      maskedEffective = maskedIndex
+      If *Anim <> 0
+        If PicAnimTextureIndex(*Anim, maskedIndex, @maskedEffective) = #False
+          failureText = "Wall texture span masked middle animation mapping failed: " + PicAnimLastError()
+          Goto WallTextureSpanPrepareFailure
+        EndIf
+      EndIf
       *TexturePlan\MaskedMid = 1
-      If TextureCatalogGetProperties(*Textures, Int(maskedIndex), @catalogWidth,
+      *TexturePlan\MaskedMidIndex = maskedEffective
+      *TexturePlan\MaskedSourceIndex = maskedIndex
+      If TextureCatalogGetProperties(*Textures, Int(maskedEffective), @catalogWidth,
                                      @catalogHeight, 0, 0, @patchCount, 0) = #False
         failureText = "Wall texture span cannot read masked middle texture properties: " + TextureDefsLastError()
         Goto WallTextureSpanPrepareFailure
       EndIf
+      ; Keep the raw source height for diagnostics only. Unlike the opaque
+      ; middle/upper formulas, R_RenderMaskedSegRange deliberately uses the
+      ; translated frame's textureheight for ML_DONTPEGBOTTOM.
+      If maskedEffective <> maskedIndex
+        If TextureCatalogGetProperties(*Textures, Int(maskedIndex), @sourceWidth,
+                                       @sourceHeight, 0, 0, @patchCount, 0) = #False
+          failureText = "Wall texture span cannot read source masked texture properties: " + TextureDefsLastError()
+          Goto WallTextureSpanPrepareFailure
+        EndIf
+        *TexturePlan\AnimationTranslated = 1
+      Else
+        sourceWidth = catalogWidth
+        sourceHeight = catalogHeight
+      EndIf
+      *TexturePlan\MaskedSourceHeight = sourceHeight
       If catalogWidth <= 0 Or catalogWidth > #WALLTEX_MaxTextureDimension Or
          catalogHeight <= 0 Or catalogHeight > #WALLTEX_MaxTextureDimension
         failureText = "Wall texture span masked middle texture dimensions are invalid."

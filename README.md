@@ -5,7 +5,7 @@ in **PureBasic**. The goal is to reproduce the behaviour of id Software's
 **Linux Doom 1.10** — software renderer, fixed-point arithmetic, 35 Hz game
 ticks and WAD compatibility — rather than to reimagine it.
 
-> **Status: `0.3.0` - M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 + M4-03 + M4-03a + M4-04 + M4-05 partial development slices in the working tree; none of the M4 slices adds a commit/tag.**
+> **Status: `0.3.0` - M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 + M4-03 + M4-03a + M4-04 + M4-05 + M4-06 partial development slices in the working tree; none of the M4 slices adds a commit/tag.**
 > This release scope is a **wall-only textured preview**, not a playable Doom
 > engine. The executable validates a WAD read-only, decodes `PLAYPAL`,
 > `COLORMAP`, `PNAMES`, `TEXTURE1`/`TEXTURE2`, composes wall textures and flat/
@@ -177,6 +177,71 @@ ticks and WAD compatibility — rather than to reimagine it.
 > confined to the lower weapon region (x381..551, y414..599), and flash differed
 > above the weapon (x423..545, y294..407). Owner PSprite hashes are observed
 > **NOT LOCKED**; full client RGB comparison remains **NOT RUN**.
+>
+> M4-06 adds deterministic static picture animation: the complete 22-row pinned
+> `animdefs[]` list is resolved once (9 flat + 13 texture cycles, source order,
+> speed 8), and a fresh immutable per-frame snapshot applies the exact
+> `pic = basepic + ((leveltime/speed + i) % numpics)` formula with the absolute
+> catalog index and 64-bit intermediates. Explicit tick zero is intentionally not
+> an identity phase; omitting `--leveltime` preserves the legacy identity,
+> allocation-free path. Flat endpoints use the vanilla global lookup constrained
+> to the current `F_START`/`F_END` namespace and 4096-byte payloads; texture
+> endpoints keep first-definition `TEXTURE1`/`TEXTURE2` order; texture cycles
+> containing the NoTexture index 0 are rejected. Walls and flats compose and
+> deduplicate only effective frames while raw map/plane identity, BSP, clipping,
+> silhouette heights, sky, sprite and PSprite resources stay untouched. Opaque
+> middle/upper pegging deliberately keeps the SOURCE texture height, while the
+> masked `ML_DONTPEGBOTTOM` path uses the effective frame height, matching
+> `R_RenderMaskedSegRange`. Masked pending-column consumption, sprite interleaving
+> and Spectre fuzz ordering are unchanged. Failures leave all 64,000 target bytes
+> unchanged. `--leveltime <ticks>` (strict 0..2147483647) is opt-in for the six
+> existing textured previews only.
+>
+> M4-06 actual Windows results: AN01-AN56 56 cases/168 assertions/0 failures;
+> ANI01-ANI04 4/224/0 with **two independently generated exact 64,000-byte
+> full-frame oracles** for the synthetic ANI scene: the masked-only base
+> (identity/t0/t8 hashes `170D4D7B546D4BB0`, `A848BD73DB415CC7`,
+> `A9DBB2F15E06FC2C`) and the ANI02 partial-masked -> world sprite -> final
+> masked -> pistol PSprite overlay (t0/t8 hashes `FA1E9E2C390BEEEF`,
+> `E758AD772055DE51`; 170 sprite writes, 3,000 PSprite writes, 10 partial and
+> 515 final masked columns, 40 sprite/masked intersection pixels at t0; all
+> 64,000 bytes equal at both phases); owner ANR01-ANR06 6/675/0 with an
+> independent raw directory/`TEXTURE1`/`TEXTURE2` audit (13 active cycles,
+> 9 skipped, LCM 96), independent raw flat/COLORMAP samples at E3M6 h0
+> (LAVA4 raw76 -> LAVA1 73 at t0 / LAVA2 74 at t8, 13/13 samples per phase)
+> and an independent raw PATCH/COLORMAP wall sample at E3M6 h0 (FIREBLU2 raw162
+> -> FIREBLU1 161 / FIREBLU2 162, seg810 line229 side0 lower tier, 128x128
+> mask127, rawcol231/wrapped103, row128=11, maplevel11; expected/actual
+> 183/183 and 188/188). The animation-enabled owner sweep is 36 harness cases /
+> 2,880 assertions over 576/576 map/heading/tick tuples with 576 repeated
+> renders byte-identical: **table_changed_pairs=288, frame_changed_pairs=22,
+> frame_identical_pairs=266, changed_pixels min/max/total=1/11,536/56,350,
+> no_visible_material_pairs=263, visible_no_diff_pairs=3,
+> selected_no_diff_pairs=3, visible_flat_pairs=22 (110,181 translated floor
+> pixels over both phases), visible_middle/top/bottom/masked
+> pairs=7/2/6/0**. Categories partition exactly: 263 + 22 + 3 = 288; the
+> earlier lower-tier 0 was a t8-only sampling artifact (E3M6 h0 translates
+> two lower tiers at t0 only). Cycle maxima are **texture=9, flat=4,
+> total=13**; snapshot bytes/allocations=2,360/3, full-pipeline max
+> allocations=170 and max masked+sprite/PSprite cache bytes=95,609. Clamp
+> diagnostics are separate: masked rows/out-of-post 0/80, sprite 0/4,
+> PSprite 0/0.
+> Aggregate executable results are **1,122 cases / 8,349 assertions / 0 failures**
+> without an IWAD and **1,300 / 17,034 / 0** with it. `scripts/test.ps1` passes
+> **381/381** checks without an IWAD and **523/523** with it, both exit 0. Real
+> 960x600 GUI frames at ticks 0 and 8 opened and closed with WM_CLOSE for E1M1
+> `--show-planes` (no visible animated plane, identical frame hash) and E3M6
+> `--show-sprites` (positive visible animated walls/floors; hashes
+> `2E3FB75733EB4121`/`BDE18F1882E3A414`). Owner frame hashes remain observed
+> **NOT LOCKED**; no real animated masked middle was found in the audited owner
+> views (E1M6/E3M6 masked texture BRNSMAL2 stayed raw=effective), so that owner
+> category is **NOT RUN** and remains covered synthetically. Full client RGB
+> comparison and Linux x64 runtime remain **NOT RUN**. A bounded arbitrary
+> camera-position search can still hit the accepted signed `$80000000`
+> `R_ScaleFromGlobalAngle` rejection domain; those candidate views are rejected,
+> not rendered, and remain an M4-07 investigation item. Scrolling,
+> switches/buttons, dynamic lights, sprite/PSprite animation, gameplay and sound
+> remain out of scope.
 >
 > Missing intentionally: sprite/PSprite animation, gameplay, audio/saves/demos
 > and verified Linux x64. The M4-05 weapon preview is a static settled ready
@@ -377,6 +442,18 @@ repository.
 # Build the optional PSprite-enabled 36-map x 8-heading owner sweep
 ./scripts/build.ps1 -PSpriteSweepIwadTest
 
+# Build the M4-06 picture animation unit tests (AN01-AN56)
+./scripts/build.ps1 -AnimationTest
+
+# Build the M4-06 synthetic animation integration tests (ANI01-ANI04)
+./scripts/build.ps1 -AnimationIntegrationTest
+
+# Build the optional M4-06 owner animation replay tests (ANR01-ANR06)
+./scripts/build.ps1 -AnimationIwadTest
+
+# Build the optional animation-enabled 36x8x2 owner sweep
+./scripts/build.ps1 -AnimationSweepIwadTest
+
 # Explicit compiler selection
 ./scripts/build.ps1 -CompilerPath 'C:\Program Files\PureBasic\Compilers\pbcompiler.exe'
 ```
@@ -546,6 +623,18 @@ repository.
 # Build the optional PSprite-enabled 36-map x 8-heading owner sweep
 ./scripts/build.sh --psprite-sweep-iwad-test
 
+# Build the M4-06 picture animation unit tests (AN01-AN56)
+./scripts/build.sh --animation-test
+
+# Build the M4-06 synthetic animation integration tests (ANI01-ANI04)
+./scripts/build.sh --animation-integration-test
+
+# Build the optional M4-06 owner animation replay tests (ANR01-ANR06)
+./scripts/build.sh --animation-iwad-test
+
+# Build the optional animation-enabled 36x8x2 owner sweep
+./scripts/build.sh --animation-sweep-iwad-test
+
 # Explicit compiler selection
 PB_COMPILER=/opt/purebasic/compilers/pbcompiler ./scripts/build.sh
 ```
@@ -574,11 +663,13 @@ midtexture/drawseg suite (DM01-DM64), its synthetic masked overlay integration
 synthetic closed-door/rollback integration (RI01-RI03), the M4-04 sprite unit
 suite (SP01-SP64), its synthetic exact-frame integration (SPI01-SPI04), the M4-05
 PSprite unit suite (PW01-PW56), its synthetic overlay/rollback integration
-(PIW01-PIW04), and all
+(PIW01-PIW04), the M4-06 picture animation unit suite (AN01-AN56), its synthetic
+full-pipeline integration (ANI01-ANI04), and all
 optional IWAD harnesses (NOT RUN without a supplied path; M4-01 PI04, M4-02 SI04,
 M4-03 DI04, M4-03a RR01-RR05 and the 288-scenario sweep, M4-04 SPR-I01-I05 and
 the separate sprite-enabled 288-scenario sweep, M4-05 PWR01-PWR06 and the separate
-PSprite-enabled 288-scenario sweep included),
+PSprite-enabled 288-scenario sweep included, plus M4-06 ANR01-ANR06 and the
+separate 576-tuple animation-enabled sweep),
 plus smoke tests against the produced executable. They need no game data and no graphical
 display for the synthetic suite; no window is opened by the automated suite
 without an explicit IWAD path. `--show-title`, `--show-walls` and
@@ -637,6 +728,11 @@ DoomPB --iwad <path> --show-weapon <ExMy> [--weapon <name>] [--weapon-flash]
                                         Render the M4-05 static ready-state
                                         ps_weapon and diagnostic ps_flash over
                                         the world sprite/masked frame at 3x.
+DoomPB --iwad <path> --show-<mode> <ExMy> --leveltime <ticks>
+                                        Optional M4-06 static picture animation
+                                        update time (strict decimal tics,
+                                        0..2147483647) for the six textured
+                                        previews; omitted = legacy identity.
 DoomPB                                   Print the bootstrap status and exit.
 ```
 
@@ -668,8 +764,11 @@ order, drawseg clipping and masked interleaving. `--show-weapon <ExMy>` adds the
 static settled ready weapon PSprites over that frame; `--weapon` selects one of
 fist, pistol, shotgun, chaingun, rocket/missile, plasma, bfg or chainsaw, and
 `--weapon-flash` overlays the first `flashstate` as a clearly labeled diagnostic
-composite, not a firing tic. None of these previews has gameplay, animation,
-firing, ammo, inventory, HUD, sound or a game loop.
+composite, not a firing tic. `--leveltime <ticks>` opts into M4-06 static picture
+animation at an explicit evaluated Doom tic (0..2147483647); it is valid only
+with the six textured previews and its omission preserves the legacy identity
+frame exactly. None of these previews has gameplay, animation looping, firing,
+ammo, inventory, HUD, sound or a game loop.
 | Exit code | Meaning |
 |---|---|
 | `0` | Success |

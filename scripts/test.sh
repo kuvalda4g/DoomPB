@@ -3404,6 +3404,89 @@ check_case '--weapon without --show-weapon exits with 2' 2 'require' --weapon pi
 check_case '--weapon-flash on fist exits with 2' 2 'S_NULL' --iwad definitely-missing-doompb.wad --show-weapon E1M1 --weapon fist --weapon-flash
 check_case 'supershotgun is rejected with 2' 2 'Doom II' --iwad definitely-missing-doompb.wad --show-weapon E1M1 --weapon supershotgun
 
+printf '\n== M4-06 animation suites ==\n'
+animation_unit_bin="${REPO_ROOT}/build/DoomPB-M4AnimationUnitTests"
+animation_integration_bin="${REPO_ROOT}/build/DoomPB-M4AnimationTests"
+animation_iwad_bin="${REPO_ROOT}/build/DoomPB-M4AnimationIwadTests"
+animation_sweep_bin="${REPO_ROOT}/build/DoomPB-M4AnimationSweepIwadTests"
+
+"${BUILD_SCRIPT}" --animation-test
+animation_unit_output="$("${animation_unit_bin}" 2>&1)"
+animation_unit_status=$?
+if [ "${animation_unit_status}" -eq 0 ] && printf '%s\n' "${animation_unit_output}" | grep -Eq 'cases=56 assertions=[0-9]+ failures=0'; then
+    printf 'PASS: M4-06 AN01-AN56 unit suite\n'
+    CHECKS=$((CHECKS + 1))
+else
+    printf 'FAIL: M4-06 animation unit suite failed\n%s\n' "${animation_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --animation-integration-test
+animation_integration_output="$("${animation_integration_bin}" 2>&1)"
+animation_integration_status=$?
+if [ "${animation_integration_status}" -eq 0 ] && printf '%s\n' "${animation_integration_output}" | grep -Eq 'cases=4 assertions=[0-9]+ failures=0'; then
+    printf 'PASS: M4-06 ANI01-ANI04 synthetic integration\n'
+    CHECKS=$((CHECKS + 1))
+else
+    printf 'FAIL: M4-06 animation synthetic integration failed\n%s\n' "${animation_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --animation-iwad-test
+"${BUILD_SCRIPT}" --animation-sweep-iwad-test
+if [ -z "${IWAD_PATH}" ]; then
+    animation_iwad_no_path="$("${animation_iwad_bin}" 2>&1)"
+    animation_iwad_no_path_status=$?
+    animation_sweep_no_path="$("${animation_sweep_bin}" 2>&1)"
+    animation_sweep_no_path_status=$?
+    if [ "${animation_iwad_no_path_status}" -eq 0 ] && [ "${animation_sweep_no_path_status}" -eq 0 ] &&
+        printf '%s\n' "${animation_iwad_no_path}" | grep -q 'NOT RUN' &&
+        printf '%s\n' "${animation_sweep_no_path}" | grep -q 'NOT RUN'; then
+        printf 'PASS: M4-06 optional owner animation harnesses report NOT RUN\n'
+        CHECKS=$((CHECKS + 1))
+    else
+        printf 'FAIL: M4-06 optional owner animation harnesses did not report NOT RUN\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+else
+    animation_iwad_output="$("${animation_iwad_bin}" "${IWAD_PATH}" 2>&1)"
+    animation_iwad_status=$?
+    animation_sweep_output="$("${animation_sweep_bin}" "${IWAD_PATH}" 2>&1)"
+    animation_sweep_status=$?
+    if [ "${animation_iwad_status}" -eq 0 ] && printf '%s\n' "${animation_iwad_output}" | grep -Eq 'cases=6 assertions=[0-9]+ failures=0'; then
+        printf 'PASS: M4-06 ANR01-ANR06 owner replay\n'
+        CHECKS=$((CHECKS + 1))
+    else
+        printf 'FAIL: M4-06 owner animation replay failed\n%s\n' "${animation_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    if [ "${animation_sweep_status}" -eq 0 ] && printf '%s\n' "${animation_sweep_output}" | grep -q 'scenarios=576 failures=0' &&
+        printf '%s\n' "${animation_sweep_output}" | grep -q 'repeat_renders=576'; then
+        printf 'PASS: M4-06 animation-enabled owner sweep 576/576\n'
+        CHECKS=$((CHECKS + 1))
+    else
+        printf 'FAIL: M4-06 animation-enabled owner sweep failed\n%s\n' "${animation_sweep_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
+
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${help_output}" | grep -q -- '--leveltime'; then
+    printf 'PASS: --help documents the M4-06 --leveltime option\n'
+else
+    printf 'FAIL: --help does not document --leveltime\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+check_case '--leveltime 0 accepted reaches WAD open' 1 'Cannot open WAD' --iwad definitely-missing-doompb.wad --show-planes E1M1 --leveltime 0
+check_case '--leveltime 2147483647 accepted reaches WAD open' 1 'Cannot open WAD' --iwad definitely-missing-doompb.wad --show-planes E1M1 --leveltime 2147483647
+check_case 'negative --leveltime exits with 2' 2 'strict decimal' --iwad definitely-missing-doompb.wad --show-planes E1M1 --leveltime -1
+check_case 'overflowing --leveltime exits with 2' 2 'strict decimal' --iwad definitely-missing-doompb.wad --show-planes E1M1 --leveltime 2147483648
+check_case 'fractional --leveltime exits with 2' 2 'strict decimal' --iwad definitely-missing-doompb.wad --show-planes E1M1 --leveltime 1.5
+check_case 'missing --leveltime value exits with 2' 2 'requires a tic value' --iwad definitely-missing-doompb.wad --show-planes E1M1 --leveltime
+check_case 'duplicate --leveltime exits with 2' 2 'duplicate' --iwad definitely-missing-doompb.wad --show-planes E1M1 --leveltime 8 --leveltime 8
+check_case '--leveltime with --show-walls exits with 2' 2 'valid only with' --iwad definitely-missing-doompb.wad --show-walls E1M1 --leveltime 8
+check_case '--leveltime without a mode exits with 2' 2 'valid only with' --leveltime 8
+
 printf '\n'
 if [ "${FAILURES}" -ne 0 ]; then
     printf '%s of %s checks failed.\n' "${FAILURES}" "${CHECKS}" >&2

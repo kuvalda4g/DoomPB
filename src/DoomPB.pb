@@ -77,6 +77,34 @@ Procedure.i WeaponIdFromName(Name.s)
   EndSelect
 EndProcedure
 
+; Strict decimal nonnegative tic argument: no sign, no hex, no fraction, no
+; whitespace, no empty string and no value above 2147483647. Accumulation uses
+; 64-bit arithmetic so an oversized string cannot wrap into a valid value.
+Procedure.i ParseLevelTime(Text.s, *Out.Long)
+  Protected i.i
+  Protected digit.i
+  Protected value.q = 0
+
+  If *Out = 0
+    ProcedureReturn #False
+  EndIf
+  If Text = ""
+    ProcedureReturn #False
+  EndIf
+  For i = 1 To Len(Text)
+    digit = Asc(Mid(Text, i, 1))
+    If digit < 48 Or digit > 57
+      ProcedureReturn #False
+    EndIf
+    value = value * 10 + (digit - 48)
+    If value > 2147483647
+      ProcedureReturn #False
+    EndIf
+  Next
+  *Out\l = Int(value)
+  ProcedureReturn #True
+EndProcedure
+
 Procedure PrintHelp()
   PrintN(#DoomPB_Name + " " + #DoomPB_Version + " - native PureBasic source port of Doom")
   PrintN("")
@@ -93,6 +121,7 @@ Procedure PrintHelp()
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-masked <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-sprites <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-weapon <ExMy> [--weapon <name>] [--weapon-flash]")
+  PrintN("  " + #DoomPB_Name + " --iwad <path> --show-planes E1M1 [--leveltime <ticks>]")
   PrintN("")
   PrintN("Options:")
   PrintN("  -h, --help       Show this help and exit")
@@ -136,6 +165,10 @@ Procedure PrintHelp()
   PrintN("      --weapon-flash")
   PrintN("                     Static diagnostic muzzle-flash overlay using the first")
   PrintN("                     flashstate and the ready weapon (not a firing tic)")
+  PrintN("      --leveltime <ticks>")
+  PrintN("                     Opt-in M4-06 static picture animation update time, an")
+  PrintN("                     explicit nonnegative Doom tic value 0..2147483647")
+  PrintN("                     (not a live timer); valid with the six textured previews")
   PrintN("")
   PrintN("Without options " + #DoomPB_Name + " prints its bootstrap status and exits.")
   PrintN("WAD metadata, named lookup, TITLEPIC presentation, M3-05 wall-only")
@@ -147,8 +180,9 @@ Procedure PrintHelp()
   PrintN("marked F_SKY1 bands. M4-03 adds the deferred back-to-front masked")
   PrintN("middle-texture overlay. M4-04 adds an opt-in static world-sprite")
   PrintN("overlay. M4-05 adds a static ready-state first-person weapon PSprites")
-  PrintN("overlay and a diagnostic first-flash preview. Animation, AI, weapon")
-  PrintN("firing, ammo, inventory, switching, HUD and gameplay remain unimplemented.")
+  PrintN("overlay and a diagnostic first-flash preview. M4-06 adds opt-in static")
+  PrintN("texture/flat picture translation at an explicit leveltime. Animation, AI,")
+  PrintN("weapon firing, ammo, inventory, switching, HUD and gameplay remain unimplemented.")
   PrintN("Payload bytes are exposed only through the WAD API, not through this CLI.")
   PrintN("Gameplay is not implemented yet.")
   PrintN("No game data is read unless --iwad is supplied.")
@@ -648,7 +682,8 @@ EndProcedure
 ; Two-sided masked middles are detected/deferred and never painted opaque.
 ; Prints metadata/counters/FNV only, never WAD bytes, texture pixels, coordinates
 ; or screenshots. No fallback camera.
-Procedure.i ShowTexturedWalls(Path.s, MapName.s)
+Procedure.i ShowTexturedWalls(Path.s, MapName.s,
+                              LevelTimeEnabled.i = #False, LevelTime.l = 0)
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -674,6 +709,19 @@ Procedure.i ShowTexturedWalls(Path.s, MapName.s)
   Protected colormap.ColormapSet
   Protected target.FrameBuffer
   Protected renderResult.TexturedWallRenderResult
+  Protected animConfig.PicAnimConfig
+  Protected animFrame.PicAnimFrame
+  Protected *animPtr.PicAnimFrame = 0
+  Protected animOverlapEntries.l = 0
+  Protected animTranslatedWallRefs.l = 0
+  Protected animTableBytes.q = 0
+  Protected animTableHash.q = 0
+  Protected animEnabled.l = 0
+  Protected animLevelTime.l = 0
+  Protected animTextureCycles.l = 0
+  Protected animFlatCycles.l = 0
+  Protected animTextureChanged.l = 0
+  Protected animFlatChanged.l = 0
   Protected thingIndex.l = 0
   Protected subsectorIndex.l = 0
   Protected sectorIndex.l = 0
@@ -839,6 +887,18 @@ Procedure.i ShowTexturedWalls(Path.s, MapName.s)
     EndIf
   EndIf
 
+  ; M4-06: resolve the ordered cycles and one frozen translation snapshot before
+  ; any material cache or geometry pass. Disabled when --leveltime is omitted.
+  If errorText = "" And LevelTimeEnabled
+    If PicAnimConfigInit(@animConfig, #True, LevelTime) = #False
+      errorText = "Cannot initialize picture animation: " + PicAnimLastError()
+    ElseIf PicAnimFrameBuild(@animFrame, @animConfig, @textures, @flats) = #False
+      errorText = "Cannot resolve picture animation cycles: " + PicAnimLastError()
+    Else
+      *animPtr = @animFrame
+    EndIf
+  EndIf
+
   If errorText = ""
     If MapLevelLoad(canonical, @level) = #False
       errorText = "Cannot load map " + canonical + ": " + MapLevelLastError()
@@ -873,7 +933,7 @@ Procedure.i ShowTexturedWalls(Path.s, MapName.s)
   If errorText = ""
     If TexturedWallRenderFrame(@level, @view, @projection, @flats, @textures,
                                @colormap, @visibility, @target, @renderResult,
-                               #True) = #False
+                               #True, *animPtr) = #False
       errorText = "Cannot render the textured wall-only frame: " + TexturedWallRenderLastError()
     ElseIf TexturedWallRenderGetStats(@renderResult, @spanCount, @segmentCount,
                                       0, @texturePlanCount, 0, @processedColumns,
@@ -894,6 +954,16 @@ Procedure.i ShowTexturedWalls(Path.s, MapName.s)
       errorText = "The textured frame contains zero wall pixels."
     ElseIf nonzeroBytes <= 0
       errorText = "The textured frame contains zero nonzero palette bytes."
+    EndIf
+  EndIf
+  If errorText = "" And *animPtr <> 0
+    If TexturedWallRenderGetAnimationStats(@renderResult, @animEnabled,
+                                           @animLevelTime, @animTextureCycles,
+                                           @animFlatCycles, @animTextureChanged,
+                                           @animFlatChanged, @animOverlapEntries,
+                                           @animTranslatedWallRefs,
+                                           @animTableBytes, @animTableHash) = #False
+      errorText = "Cannot read the animation statistics: " + TexturedWallRenderLastError()
     EndIf
   EndIf
 
@@ -938,8 +1008,21 @@ Procedure.i ShowTexturedWalls(Path.s, MapName.s)
     PrintN("Frame: 320x200 row-major indexed/COLORMAP-mapped palette plane, at " +
            Str(#VIDEO_DefaultScale) + "x nearest-neighbour presentation.")
     PrintN("Frame hash (FNV-1a64, 64000 palette bytes): " + WallFrameHashHex64(hash))
+    If LevelTimeEnabled
+      PrintN("Picture animation: enabled at evaluated leveltime " + Str(animLevelTime) +
+             "; cycles texture " + Str(animTextureCycles) + "/flat " + Str(animFlatCycles) +
+             ", changed entries texture " + Str(animTextureChanged) + "/flat " +
+             Str(animFlatChanged) + ", overlaps " + Str(animOverlapEntries) +
+             ", table bytes " + Str(animTableBytes) + ", table hash " +
+             WallFrameHashHex64(animTableHash) + ".")
+    Else
+      PrintN("Picture animation: disabled (identity translation tables, no allocation).")
+    EndIf
     PrintN("Close the window to exit.")
     windowTitle = "DoomPB - Textured Walls - " + canonical
+    If LevelTimeEnabled
+      windowTitle + " - t=" + Str(LevelTime)
+    EndIf
     If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
       errorText = "Cannot show the textured wall-only frame: " + VideoLastError()
     Else
@@ -954,6 +1037,7 @@ Procedure.i ShowTexturedWalls(Path.s, MapName.s)
   ; All owned buffers/objects released on every path; no WAD bytes retained.
   FrameBufferReset(@target)
   TexturedWallRenderResultReset(@renderResult)
+  PicAnimFrameReset(@animFrame)
   WallVisibilityReset(@visibility)
   WallViewReset(@view)
   ProjectionReset(@projection)
@@ -977,7 +1061,8 @@ EndProcedure
 ; never WAD bytes, texture/flat pixels, coordinates or screenshots.
 Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
                            SpriteEnabled.i = #False, PSpriteEnabled.i = #False,
-                           WeaponId.i = 1, WeaponFlash.i = #False)
+                           WeaponId.i = 1, WeaponFlash.i = #False,
+                           LevelTimeEnabled.i = #False, LevelTime.l = 0)
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -1002,6 +1087,23 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
   Protected colormap.ColormapSet
   Protected target.FrameBuffer
   Protected renderResult.PlaneRenderResult
+  Protected animConfig.PicAnimConfig
+  Protected animFrame.PicAnimFrame
+  Protected *animPtr.PicAnimFrame = 0
+  Protected animEnabled.l = 0
+  Protected animLevelTime.l = 0
+  Protected animTextureCycles.l = 0
+  Protected animFlatCycles.l = 0
+  Protected animTextureMapped.l = 0
+  Protected animTextureChanged.l = 0
+  Protected animFlatMapped.l = 0
+  Protected animFlatChanged.l = 0
+  Protected animOverlapEntries.l = 0
+  Protected animTranslatedFlatRefs.l = 0
+  Protected animTranslatedWallRefs.l = 0
+  Protected animAllocations.l = 0
+  Protected animTableBytes.q = 0
+  Protected animTableHash.q = 0
   Protected skyConfig.SkyConfig
   Protected maskedConfig.MaskedRenderConfig
   Protected spriteCatalog.SpriteCatalog
@@ -1387,6 +1489,18 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
     EndIf
   EndIf
 
+  ; M4-06: one frozen translation snapshot is resolved before any wall/flat
+  ; cache build and shared by every later pass of this frame.
+  If errorText = "" And LevelTimeEnabled
+    If PicAnimConfigInit(@animConfig, #True, LevelTime) = #False
+      errorText = "Cannot initialize picture animation: " + PicAnimLastError()
+    ElseIf PicAnimFrameBuild(@animFrame, @animConfig, @textures, @flats) = #False
+      errorText = "Cannot resolve picture animation cycles: " + PicAnimLastError()
+    Else
+      *animPtr = @animFrame
+    EndIf
+  EndIf
+
   If errorText = ""
     If MapLevelLoad(canonical, @level) = #False
       errorText = "Cannot load map " + canonical + ": " + MapLevelLastError()
@@ -1441,23 +1555,25 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
         frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
                                    @colormap, @target, @renderResult, #True, 0,
                                    @skyConfig, @maskedConfig, @spriteConfig,
-                                   @pspriteConfig)
+                                   @pspriteConfig, *animPtr)
       Else
         frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
                                    @colormap, @target, @renderResult, #True, 0,
-                                   @skyConfig, @maskedConfig, @spriteConfig)
+                                   @skyConfig, @maskedConfig, @spriteConfig,
+                                   0, *animPtr)
       EndIf
     ElseIf MaskedEnabled <> 0
       frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
                                  @colormap, @target, @renderResult, #True, 0,
-                                 @skyConfig, @maskedConfig)
+                                 @skyConfig, @maskedConfig, 0, 0, *animPtr)
     ElseIf SkyEnabled
       frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
                                  @colormap, @target, @renderResult, #True, 0,
-                                 @skyConfig)
+                                 @skyConfig, 0, 0, 0, *animPtr)
     Else
       frameOk = PlaneRenderFrame(@level, @view, @projection, @flats, @textures,
-                                 @colormap, @target, @renderResult, #True)
+                                 @colormap, @target, @renderResult, #True, 0, 0,
+                                 0, 0, 0, *animPtr)
     EndIf
     If frameOk = #False
       errorText = "Cannot render the combined wall+plane frame: " + PlaneRenderLastError()
@@ -1504,6 +1620,17 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
       errorText = "The combined frame contains zero nonzero palette bytes."
     ElseIf wallCoveredPixels <> wallDrawnPixels
       errorText = "Wall coverage marks disagree with painted wall pixels."
+    EndIf
+  EndIf
+  If errorText = "" And *animPtr <> 0
+    If PlaneRenderGetAnimationStats(@renderResult, @animEnabled, @animLevelTime,
+                                    @animTextureCycles, @animFlatCycles,
+                                    @animTextureMapped, @animTextureChanged,
+                                    @animFlatMapped, @animFlatChanged,
+                                    @animOverlapEntries, @animTranslatedFlatRefs,
+                                    @animAllocations, @animTableBytes,
+                                    @animTableHash, @animTranslatedWallRefs) = #False
+      errorText = "Cannot read the animation statistics: " + PlaneRenderLastError()
     EndIf
   EndIf
 
@@ -2012,6 +2139,18 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
     PrintN("Frame: 320x200 row-major indexed/COLORMAP-mapped palette plane, at " +
            Str(#VIDEO_DefaultScale) + "x nearest-neighbour presentation.")
     PrintN("Frame hash (FNV-1a64, 64000 palette bytes): " + WallFrameHashHex64(hash))
+    If LevelTimeEnabled
+      PrintN("Picture animation: enabled at evaluated leveltime " + Str(animLevelTime) +
+             "; cycles texture " + Str(animTextureCycles) + "/flat " + Str(animFlatCycles) +
+             ", mapped entries texture " + Str(animTextureMapped) + "/flat " +
+             Str(animFlatMapped) + ", changed texture " + Str(animTextureChanged) +
+             "/flat " + Str(animFlatChanged) + ", translated plane refs " +
+             Str(animTranslatedFlatRefs) + ", overlaps " + Str(animOverlapEntries) +
+             ", allocations " + Str(animAllocations) + ", table bytes " +
+             Str(animTableBytes) + ", table hash " + WallFrameHashHex64(animTableHash) + ".")
+    Else
+      PrintN("Picture animation: disabled (identity translation tables, no allocation).")
+    EndIf
     PrintN("Close the window to exit.")
     If PSpriteEnabled
       windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked + Sprites + Weapon - " + canonical
@@ -2023,6 +2162,9 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
       windowTitle = "DoomPB - Textured Walls + Flats + Sky - " + canonical
     Else
       windowTitle = "DoomPB - Textured Walls + Flats - " + canonical
+    EndIf
+    If LevelTimeEnabled
+      windowTitle + " - t=" + Str(LevelTime)
     EndIf
     If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
       errorText = "Cannot show the combined wall+plane frame: " + VideoLastError()
@@ -2038,6 +2180,7 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
   ; All owned buffers/objects are released on every path; no WAD bytes retained.
   FrameBufferReset(@target)
   PlaneRenderResultReset(@renderResult)
+  PicAnimFrameReset(@animFrame)
   WallViewReset(@view)
   ProjectionReset(@projection)
   MapLevelReset(@level)
@@ -2057,28 +2200,29 @@ EndProcedure
 
 ; Legacy --show-planes wrapper: identical signature/behaviour and no sky resource
 ; acquisition. --show-sky reuses the same resource-loading pipeline explicitly.
-Procedure.i ShowPlanes(Path.s, MapName.s)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #False, #False)
+Procedure.i ShowPlanes(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #False, #False, #False, #False, 1, #False, LevelTimeEnabled, LevelTime)
 EndProcedure
 
-Procedure.i ShowSky(Path.s, MapName.s)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #False)
+Procedure.i ShowSky(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #False, #False, #False, 1, #False, LevelTimeEnabled, LevelTime)
 EndProcedure
 
-Procedure.i ShowMasked(Path.s, MapName.s)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True)
+Procedure.i ShowMasked(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #False, #False, 1, #False, LevelTimeEnabled, LevelTime)
 EndProcedure
 
 ; M4-04 opt-in static sprite preview: sky + masked + sprites in one pipeline.
-Procedure.i ShowSprites(Path.s, MapName.s)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True)
+Procedure.i ShowSprites(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0)
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True, #False, 1, #False, LevelTimeEnabled, LevelTime)
 EndProcedure
 
 ; M4-05 opt-in static ready weapon PSprite preview: world sprites + masked +
 ; sky, then the two ordered PSprite slots. No firing/tic/ammo simulation.
-Procedure.i ShowWeapon(Path.s, MapName.s, WeaponId.i, FlashEnabled.i)
+Procedure.i ShowWeapon(Path.s, MapName.s, WeaponId.i, FlashEnabled.i,
+                       LevelTimeEnabled.i = #False, LevelTime.l = 0)
   ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True, #True,
-                                 WeaponId, FlashEnabled)
+                                 WeaponId, FlashEnabled, LevelTimeEnabled, LevelTime)
 EndProcedure
 
 Define argumentCount.i
@@ -2109,6 +2253,8 @@ Define weaponId.i = 1
 Define weaponName.s = ""
 Define weaponOptionSeen.i = #False
 Define weaponFlash.i = #False
+Define levelTimeSeen.i = #False
+Define levelTimeValue.l = 0
 Define sawIwad.i = #False
 Define index.i
 Define parseError.s = ""
@@ -2168,6 +2314,9 @@ ElseIf argumentCount = 1
       exitCode = #DoomPB_ExitUsage
     Case "--weapon-flash"
       PrintUsageError("'--weapon-flash' requires '--show-weapon <ExMy>'.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--leveltime"
+      PrintUsageError("'--leveltime' requires a nonnegative tic value and one of the six textured preview modes.")
       exitCode = #DoomPB_ExitUsage
     Default
       PrintUsageError("unknown option '" + argument + "'.")
@@ -2357,6 +2506,18 @@ Else
         Else
           weaponFlash = #True
         EndIf
+      Case "--leveltime"
+        If levelTimeSeen
+          parseError = "duplicate '--leveltime' option."
+        ElseIf index + 1 >= argumentCount
+          parseError = "'--leveltime' requires a tic value."
+        Else
+          index + 1
+          levelTimeSeen = #True
+          If ParseLevelTime(ProgramParameter(index), @levelTimeValue) = #False
+            parseError = "'--leveltime' requires a strict decimal integer in 0..2147483647."
+          EndIf
+        EndIf
       Default
         parseError = "unknown option '" + argument + "'."
     EndSelect
@@ -2376,6 +2537,9 @@ Else
   ElseIf dumpInfo + lumpInfo + showTitle + mapInfo + showWalls + showTexturedWalls + showPlanes + showSky + showMasked + showSprites + showWeapon > 1
     PrintUsageError("only one of '--dump-info', '--lump-info', '--show-title', '--map-info', '--show-walls', '--show-textured-walls', '--show-planes', '--show-sky', '--show-masked', '--show-sprites' and '--show-weapon' may be used; '--weapon'/'--weapon-flash' modify '--show-weapon'.")
     exitCode = #DoomPB_ExitUsage
+  ElseIf levelTimeSeen And (showTexturedWalls = 0 And showPlanes = 0 And showSky = 0 And showMasked = 0 And showSprites = 0 And showWeapon = 0)
+    PrintUsageError("'--leveltime' is valid only with '--show-textured-walls', '--show-planes', '--show-sky', '--show-masked', '--show-sprites' or '--show-weapon'.")
+    exitCode = #DoomPB_ExitUsage
   ElseIf dumpInfo And sawIwad
     exitCode = DumpWadInfo(wadPath)
   ElseIf lumpInfo And sawIwad
@@ -2387,17 +2551,18 @@ Else
   ElseIf showWalls And sawIwad
     exitCode = ShowWalls(wadPath, wallsMapName)
   ElseIf showTexturedWalls And sawIwad
-    exitCode = ShowTexturedWalls(wadPath, texturedMapName)
+    exitCode = ShowTexturedWalls(wadPath, texturedMapName, levelTimeSeen, levelTimeValue)
   ElseIf showPlanes And sawIwad
-    exitCode = ShowPlanes(wadPath, planesMapName)
+    exitCode = ShowPlanes(wadPath, planesMapName, levelTimeSeen, levelTimeValue)
   ElseIf showSky And sawIwad
-    exitCode = ShowSky(wadPath, skyMapName)
+    exitCode = ShowSky(wadPath, skyMapName, levelTimeSeen, levelTimeValue)
   ElseIf showMasked And sawIwad
-    exitCode = ShowMasked(wadPath, maskedMapName)
+    exitCode = ShowMasked(wadPath, maskedMapName, levelTimeSeen, levelTimeValue)
   ElseIf showSprites And sawIwad
-    exitCode = ShowSprites(wadPath, spritesMapName)
+    exitCode = ShowSprites(wadPath, spritesMapName, levelTimeSeen, levelTimeValue)
   ElseIf showWeapon And sawIwad
-    exitCode = ShowWeapon(wadPath, weaponMapName, weaponId, weaponFlash)
+    exitCode = ShowWeapon(wadPath, weaponMapName, weaponId, weaponFlash,
+                          levelTimeSeen, levelTimeValue)
   ElseIf dumpInfo
     PrintUsageError("'--dump-info' requires '--iwad <path>'.")
     exitCode = #DoomPB_ExitUsage

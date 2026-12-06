@@ -115,6 +115,8 @@ Structure MaskedTextureCache
   DataBytes.q
   PeakBytes.q
   Allocations.l
+  ; M4-06: masked references whose source frame differs from the effective one.
+  TranslatedReferences.l
 EndStructure
 
 Global gMaskedTextureCache_LastError.s = ""
@@ -827,6 +829,7 @@ Procedure.i MaskedTextureCacheBuild(*Level.MapLevel,
   Protected entryIndex.i
   Protected *entry.MaskedTextureEntry
   Protected requestedReferences.l = 0
+  Protected translatedReferences.l = 0
   Protected directTextures.l = 0
   Protected fallbackTextures.l = 0
   Protected directColumns.l = 0
@@ -890,6 +893,9 @@ Procedure.i MaskedTextureCacheBuild(*Level.MapLevel,
     EndIf
     requestedReferences + 1
     catalogIndex = *texturePlan\MaskedMidIndex
+    If *texturePlan\MaskedSourceIndex <> catalogIndex
+      translatedReferences + 1
+    EndIf
     If catalogIndex < 0 Or catalogIndex >= TextureCatalogCount(*Textures)
       failureText = "Masked texture cache plan " + Str(planIndex) + " has an invalid masked catalog index."
       Goto MaskedBuildFailure
@@ -963,6 +969,7 @@ Procedure.i MaskedTextureCacheBuild(*Level.MapLevel,
   EndIf
 
   *Cache\RequestedReferences = requestedReferences
+  *Cache\TranslatedReferences = translatedReferences
   *Cache\DirectTextures = directTextures
   *Cache\FallbackTextures = fallbackTextures
   *Cache\DirectColumns = directColumns
@@ -1221,6 +1228,20 @@ Procedure.i MaskedTextureCacheGetStats(*Cache.MaskedTextureCache,
   EndIf
   If *Allocations <> 0
     PokeL(*Allocations, *Cache\Allocations)
+  EndIf
+  gMaskedTextureCache_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+; M4-06 masked-material animation provenance. Zero for legacy frames.
+Procedure.i MaskedTextureCacheGetAnimationStats(*Cache.MaskedTextureCache,
+                                                *TranslatedReferences.Long)
+  If MaskedTextureCacheIsValid(*Cache) = #False
+    MaskedTextureCacheSetError("Masked texture cache animation statistics: cache is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *TranslatedReferences <> 0
+    PokeL(*TranslatedReferences, *Cache\TranslatedReferences)
   EndIf
   gMaskedTextureCache_LastError = ""
   ProcedureReturn #True

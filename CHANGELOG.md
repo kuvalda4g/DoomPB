@@ -3,6 +3,149 @@
 All notable changes to DoomPB are recorded here. The project is licensed under
 GPL-2.0-only; commercial Doom game data is never included.
 
+## [Unreleased] - M4-06 texture and flat animation
+
+M4-06 adds deterministic static picture translation, the global animation part of
+pinned `P_InitPicAnims`/`P_UpdateSpecials`. All 22 source `animdefs[]` rows are
+kept in source order (9 flats then 13 textures, speed 8, sentinel excluded) and
+resolved once against the current catalogs. A row whose start is absent is
+skipped; a present start with a missing/malformed end or a bad range is a
+deterministic build failure. Flat endpoints use the vanilla global last-match
+WAD lookup and must fall inside `F_START`/`F_END` with a 4096-byte payload; texture
+endpoints use the first `TEXTURE1`/`TEXTURE2` definition and may cross the set
+boundary. Active texture cycles containing catalog index 0 are rejected to keep
+the accepted NoTexture quirk from creating/removing wall tiers; flat index 0 stays
+a valid flat.
+
+Each frame builds a fresh immutable snapshot: identity for every catalog entry,
+then ordered cycles apply exactly
+
+    pic = basepic + ((leveltime/speed + i) % numpics)
+
+with the absolute catalog index `i` and 64-bit `step+i`. Explicit time zero is
+therefore not an identity phase (base 5/count 3 maps 5->7, 6->5, 7->6); disabled
+and not-yet-updated states remain a separate identity. Overlapping cycles use
+source-order last write without chaining. `--leveltime <ticks>` accepts a strict
+decimal 0..2147483647 and is valid only with the six existing textured previews;
+omitting it preserves legacy identity and allocation-free behaviour.
+
+The renderer translates only material selection. Raw map/sidedef/plane identity,
+BSP visibility, clipping, silhouette heights, plane creation order and sky/ sprite
+/ PSprite resources are unchanged. Wall and flat caches deduplicate by effective
+ID and compose only selected frames. Opaque middle/upper pegging keeps the SOURCE
+texture height (`textureheight[sidedef->midtexture]`/`toptexture`) while sampling
+uses effective width/height/mask; masked middles intentionally use the effective
+frame height for `ML_DONTPEGBOTTOM`, matching `R_RenderMaskedSegRange`. Flats are
+mapped immediately before the existing cache lookup, so sky keeps its own path.
+All passes share one frozen snapshot; partial and final masked consumption still
+uses the accepted pending-column model and the Spectre fuzz dependency on prior
+framebuffer bytes is untouched. Frame builds are transactional: cycle, compose,
+cache or selected-material failures leave all 64,000 caller target bytes unchanged.
+
+### Added
+
+- `src/Graphics/PicAnimDefs.pbi` (checked 22-row table with pinned provenance) and
+  `src/Graphics/PicAnimation.pbi` (`PicAnimConfig`, immutable `PicAnimFrame`,
+  checked cycle/range helpers, texture/flat lookups, cycle/table statistics and
+  FNV-1a64 table hash).
+- Optional animation arguments on `WallTextureCacheBuild`,
+  `WallTextureSpanPrepareChecked`, `PlaneFlatCacheBuild`, `PlaneDrawPlanes`,
+  `TexturedWallRenderFrame` and `PlaneRenderFrame`; new read-only provenance fields
+  (effective vs source IDs, source peg heights, translated plane/wall/tier
+  references) and `PlaneRenderGetAnimationStats`/`TexturedWallRenderGetAnimationStats`.
+- `--leveltime <ticks>` parsing/help/title/diagnostics with strict range and mode
+  validation; no animation in legacy invocations.
+- `painted-tier` translated-reference tracking in `WallTextureCache` and effective
+  flat dedup/translation counters in `PlaneFlatCache`.
+- `scripts/gen_pic_animation_golden.py` and generated integer-only
+  `tests/fixtures/m4_animation_golden.pbi` (independent mapping arrays), plus
+  `scripts/gen_pic_animation_full_golden.py` and
+  `tests/fixtures/m4_animation_full_golden.pbi` (independent exact 64,000-byte
+  ANI frames for identity/t0/t8), and
+  `scripts/gen_pic_animation_overlay_golden.py` with
+  `tests/fixtures/m4_animation_overlay_golden.pbi` (independent exact
+  partial-masked/sprite/final-masked/PSprite overlay frames at t0/t8).
+- `tests/unit/pic_animation_tests.pb` AN01-AN56;
+  `tests/integration/animation_support.pbi`;
+  `tests/integration/m4_animation_tests.pb` ANI01-ANI04;
+  `tests/integration/m4_animation_iwad_tests.pb` ANR01-ANR06;
+  `tests/integration/m4_animation_sweep_iwad_tests.pb` (36 maps x 8 headings x
+  explicit ticks 0 and 8 = 576 tuples).
+- `-AnimationTest`, `-AnimationIntegrationTest`, `-AnimationIwadTest`,
+  `-AnimationSweepIwadTest` build selectors and matching Bash selectors.
+
+### Testing
+
+- AN01-AN56: 56 cases / 168 assertions / 0 failures. ANI01-ANI04: 4 / 224 / 0,
+  including two independent integer-only 64,000-byte full-frame oracles.
+  The masked-only base (`gen_pic_animation_full_golden.py`, fixture SHA256
+  `b0c0e1d713be4fcb9201e6b2af99156185572a40047e9754db4fe608a53d61cb`,
+  generator SHA256
+  `b98e36e90f6cd567489348def1997705bb94f103821d7ae088e842a54fbcfa98`) matches
+  identity/t0/t8 (`170D4D7B546D4BB0`, `A848BD73DB415CC7`,
+  `A9DBB2F15E06FC2C`). The ANI02 overlay oracle
+  (`gen_pic_animation_overlay_golden.py`, fixture SHA256
+  `466b3302f7c5475258abe941158bfb2ddf3ae1679cf31a859a133aee793e6c05`,
+  generator SHA256
+  `ee98c032470f7355c61168191f3e56397f1a2aeb3d0b1a0e5d7a5b90ebd03599`) composes
+  partial masked behind a world sprite, sprite drawseg clipping, remaining
+  masked and the pistol PSprite; t0/t8 hashes `FA1E9E2C390BEEEF` /
+  `E758AD772055DE51`, 170 sprite writes, 3,000 PSprite writes, 10 partial plus
+  515 final masked columns, and 40 sprite/masked intersection pixels at t0.
+- ANR01-ANR06 owner replay: 6 / 675 / 0 with the independent raw directory/
+  `TEXTURE1`/`TEXTURE2` audit resolving 13 active cycles (9 texture, 4 flat,
+  9 skipped, global LCM 96), positive visible animated floor at E3M6 h0
+  (LAVA4 76 -> LAVA1 73 / LAVA2 74, 13 independent raw flat+COLORMAP samples
+  per phase all matching) and an independent raw PATCH/COLORMAP wall sample at
+  E3M6 h0 (FIREBLU2 162 -> FIREBLU1 161 / FIREBLU2 162, 183/183 and 188/188).
+- Animation-enabled owner sweep: 36 harness cases / 2,880 assertions over
+  576/576 tuples, 576 repeated renders byte-identical. Measured 64,000-byte
+  frame comparison: table_changed_pairs 288, frame_changed_pairs 22,
+  frame_identical_pairs 266, changed pixels min/max/total 1/11,536/56,350,
+  no_visible_material_pairs 263, visible_no_diff_pairs 3 (263 + 22 + 3 = 288),
+  selected_no_diff_pairs 3, visible flat pairs 22 (110,181 translated floor
+  pixels across both phases), visible middle/top/bottom/masked pairs 7/2/6/0,
+  pending_bad 0. Lower-tier visibility is taken over both phases: E3M6 h0 has
+  two translated lower tiers at t0 and none at t8. Cycle maxima texture=9,
+  flat=4, total=13; table 2,360 bytes, snapshot allocations 3, pipeline max
+  allocations 170, cache bytes 95,609. Clamp rows/out-of-post samples are
+  published separately: masked 0/80, sprite 0/4, PSprite 0/0.
+- `scripts/test.ps1` passes **381/381** checks without an IWAD and **523/523**
+  with the owner IWAD, both exit 0. Aggregate executable results are
+  **1,122 cases / 8,349 assertions / 0 failures** without an IWAD and
+  **1,300 / 17,034 / 0** with it (old accepted suites unchanged; the four new
+  executables are script-referenced; two are optional owner-only).
+- Real Windows GUI: E1M1 `--show-planes` at ticks 0 and 8 (same frame hash,
+  no visible animated plane at that start) and E3M6 `--show-sprites` at ticks 0
+  and 8 (frame hashes `2E3FB75733EB4121` and `BDE18F1882E3A414`, positive visible
+  animated walls) opened at a 960x600 client area, PrintWindow client-only
+  captures were saved under ignored `build/`, and WM_CLOSE exited normally.
+  Full client RGB comparison against an independently scaled frame remains
+  **NOT RUN**. Linux x64 remains **NOT RUN**.
+
+### Primary sources and deviations
+
+- Pinned `p_spec.c` `animdef_t`/`anim_t`/`animdefs[]`/`MAXANIMS`/
+  `P_InitPicAnims`/`P_UpdateSpecials`; `r_data.c` `R_InitTextures`/
+  `R_InitFlats`/`R_FlatNumForName`/`R_CheckTextureNumForName`; `r_segs.c`
+  `R_StoreWallRange`/`R_RenderMaskedSegRange`; `r_plane.c` `R_FindPlane`/
+  `R_CheckPlane`/`R_DrawPlanes`; `r_sky.c`; `w_wad.c`
+  `W_CheckNumForName`; `p_tick.c` `P_Ticker`; `p_setup.c` leveltime.
+- Documented bounded adaptations: explicit nonnegative signed-32 tic domain;
+  rejection of texture cycles containing index 0; strict flat namespace/size
+  validation; snapshot-local identity tables (no global mutable arrays).
+- Not implemented: scrolling, switches/buttons, linedef special 48, dynamic
+  lights, sprite/PSprite animation, gameplay, HUD, sound, Boom/ZDoom ANIMATED or
+  ANIMDEFS, PWAD merging. Version remains `0.3.0`; no commit/tag added.
+- Owner frame hashes are observed regression anchors and remain **NOT LOCKED**
+  without an independent same-camera original-C image. Positive visible owner
+  animated floor and wall samples were found at E3M6 heading 0 (LAVA/Lava and
+  FIREBLU cycles); owner frame hashes remain observed, not locked. No real
+  animated owner masked middle was found in the audited E1M6/E3M6 views
+  (BRNSMAL2 stayed raw=effective), so that category is **NOT RUN**; the
+  synthetic ANI02 overlay oracle now covers the exact world-sprite/PSprite
+  composition over an independently generated animated masked base.
+
 ## [Unreleased] - M4-05 static player weapon PSprites
 
 M4-05 adds an opt-in static first-person weapon overlay. A reproducible generator

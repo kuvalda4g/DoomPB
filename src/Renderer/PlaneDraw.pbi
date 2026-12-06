@@ -112,6 +112,12 @@ Structure PlaneDrawTally
   SkyUncoveredTexels.l
   SkyOverlapAttempts.l
   SkyOutOfBoundsAttempts.l
+  ; M4-06: requested regular-plane references whose source flat mapped to a
+  ; different effective flat. Zero in legacy frames.
+  TranslatedFlatReferences.l
+  TranslatedFlatPixels.l
+  TranslatedFloorPixels.l
+  TranslatedCeilingPixels.l
 EndStructure
 
 Structure PlaneMapParams
@@ -141,6 +147,8 @@ Structure PlaneSpanRecord
   MapIndex.l
   Pixels.l
   CacheHit.l
+  RawFlatPic.l
+  EffectiveFlatPic.l
 EndStructure
 
 Structure PlaneSpanTrace
@@ -168,6 +176,8 @@ Structure PlaneDrawContext
   PlaneHeight.l
   LightNum.l
   PlaneIsFloor.l
+  RawFlatPic.l
+  EffectiveFlatPic.l
 EndStructure
 
 Global gPlaneDraw_LastError.s = ""
@@ -280,7 +290,8 @@ EndProcedure
 Procedure.i PlaneSpanTraceAdd(*Trace.PlaneSpanTrace, PlaneIndex.l, Row.l,
                               FirstX.l, LastX.l, PlaneHeight.l, Distance.l,
                               XStep.l, YStep.l, XFrac.l, YFrac.l,
-                              LightNum.l, MapIndex.l, Pixels.l, CacheHit.l)
+                              LightNum.l, MapIndex.l, Pixels.l, CacheHit.l,
+                              RawFlatPic.l = -1, EffectiveFlatPic.l = -1)
   Protected *span.PlaneSpanRecord
 
   PlaneDrawSetError("")
@@ -321,6 +332,8 @@ Procedure.i PlaneSpanTraceAdd(*Trace.PlaneSpanTrace, PlaneIndex.l, Row.l,
   *span\MapIndex = MapIndex
   *span\Pixels = Pixels
   *span\CacheHit = CacheHit
+  *span\RawFlatPic = RawFlatPic
+  *span\EffectiveFlatPic = EffectiveFlatPic
   *Trace\SpanCount + 1
   gPlaneDraw_LastError = ""
   ProcedureReturn #True
@@ -352,7 +365,9 @@ Procedure.i PlaneSpanTraceGetSpan(*Trace.PlaneSpanTrace, SpanIndex.l,
                                   *XStep.Long, *YStep.Long,
                                   *XFrac.Long, *YFrac.Long,
                                   *LightNum.Long, *MapIndex.Long,
-                                  *Pixels.Long, *CacheHit.Long)
+                                  *Pixels.Long, *CacheHit.Long,
+                                  *RawFlatPic.Long = 0,
+                                  *EffectiveFlatPic.Long = 0)
   Protected *span.PlaneSpanRecord
 
   PlaneDrawSetError("")
@@ -406,6 +421,12 @@ Procedure.i PlaneSpanTraceGetSpan(*Trace.PlaneSpanTrace, SpanIndex.l,
   EndIf
   If *CacheHit <> 0
     PokeL(*CacheHit, *span\CacheHit)
+  EndIf
+  If *RawFlatPic <> 0
+    PokeL(*RawFlatPic, *span\RawFlatPic)
+  EndIf
+  If *EffectiveFlatPic <> 0
+    PokeL(*EffectiveFlatPic, *span\EffectiveFlatPic)
   EndIf
   gPlaneDraw_LastError = ""
   ProcedureReturn #True
@@ -763,8 +784,9 @@ Procedure.i PlaneDrawRowSpan(*Context.PlaneDrawContext, Row.l,
     If PlaneSpanTraceAdd(*trace, *Context\PlaneIndex, Row, FirstX, LastX,
                          params\PlaneHeight, params\Distance,
                          params\XStep, params\YStep, params\XFrac, params\YFrac,
-                         params\LightNum, params\MapIndex, pixels,
-                         params\CacheHit) = #False
+                          params\LightNum, params\MapIndex, pixels,
+                          params\CacheHit, *Context\RawFlatPic,
+                          *Context\EffectiveFlatPic) = #False
       PlaneDrawSetError("Plane row span: span trace add failed: " + PlaneDrawLastError())
       ProcedureReturn #False
     EndIf
@@ -908,7 +930,8 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
                             *Tally.PlaneDrawTally,
                             *Trace.PlaneSpanTrace = 0,
                             *Sky.SkyDrawContext = 0,
-                            *PlaneCoverage.Byte = 0)
+                            *PlaneCoverage.Byte = 0,
+                            *Anim.PicAnimFrame = 0)
   Protected workTally.PlaneDrawTally
   Protected context.PlaneDrawContext
   Protected *record.PlaneRecord
@@ -916,6 +939,8 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
   Protected recordCount.l = 0
   Protected height.l = 0
   Protected flatPic.l = 0
+  Protected effectiveFlat.l = 0
+  Protected planeTranslated.i = 0
   Protected lightLevel.l = 0
   Protected sky.l = 0
   Protected minX.l = 0
@@ -1130,7 +1155,20 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
       workTally\CeilingVisplanes + 1
     EndIf
 
-    *image = PlaneFlatCacheImagePtr(*Cache, flatPic)
+    effectiveFlat = flatPic
+    planeTranslated = 0
+    If *Anim <> 0
+      If PicAnimFlatIndex(*Anim, flatPic, @effectiveFlat) = #False
+        failureText = "PlaneDrawPlanes: plane " + Str(planeIndex) +
+                      " flat animation mapping failed: " + PicAnimLastError()
+        Goto PlaneDrawFailure
+      EndIf
+    EndIf
+    If effectiveFlat <> flatPic
+      planeTranslated = 1
+      workTally\TranslatedFlatReferences + 1
+    EndIf
+    *image = PlaneFlatCacheImagePtr(*Cache, effectiveFlat)
     If *image = 0
       failureText = "PlaneDrawPlanes: loaded flat lookup failed: " + PlaneFlatCacheLastError()
       Goto PlaneDrawFailure
@@ -1173,6 +1211,8 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
     context\PlaneHeight = planeHeight
     context\LightNum = lightNum
     context\PlaneIsFloor = Bool(planeIsFloor)
+    context\RawFlatPic = flatPic
+    context\EffectiveFlatPic = effectiveFlat
 
     planePixelsBefore = workTally\PlanePixels
     stopX = maxX + 1
@@ -1201,6 +1241,14 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
       failureText = "PlaneDrawPlanes: per-plane pixel accounting went backwards."
       Goto PlaneDrawFailure
     EndIf
+    If planeTranslated <> 0
+      workTally\TranslatedFlatPixels + planePixelsDelta
+      If planeIsFloor
+        workTally\TranslatedFloorPixels + planePixelsDelta
+      Else
+        workTally\TranslatedCeilingPixels + planePixelsDelta
+      EndIf
+    EndIf
     If planeIsFloor
       localFloorPixels + planePixelsDelta
       workTally\FloorPixels + planePixelsDelta
@@ -1220,6 +1268,10 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
   *Tally\SkyDeferredPixels = workTally\SkyDeferredPixels
   *Tally\PlaneSpans = workTally\PlaneSpans
   *Tally\PlanePixels = workTally\PlanePixels
+  *Tally\TranslatedFlatReferences = workTally\TranslatedFlatReferences
+  *Tally\TranslatedFlatPixels = workTally\TranslatedFlatPixels
+  *Tally\TranslatedFloorPixels = workTally\TranslatedFloorPixels
+  *Tally\TranslatedCeilingPixels = workTally\TranslatedCeilingPixels
   *Tally\OpenedRows = workTally\OpenedRows
   *Tally\ClosedRows = workTally\ClosedRows
   *Tally\RowCacheHits = workTally\RowCacheHits

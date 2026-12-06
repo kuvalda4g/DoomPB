@@ -352,6 +352,10 @@ param(
     [switch]$PSpriteIntegrationTest,
     [switch]$PSpriteIwadTest,
     [switch]$PSpriteSweepIwadTest,
+    [switch]$AnimationTest,
+    [switch]$AnimationIntegrationTest,
+    [switch]$AnimationIwadTest,
+    [switch]$AnimationSweepIwadTest,
     [switch]$M3ReleaseTest,
     [switch]$M3ReleaseIwadTest,
     [switch]$M3ReleaseBenchmark,
@@ -414,6 +418,10 @@ if ($PSpriteTest) { $selectedTargets++ }
 if ($PSpriteIntegrationTest) { $selectedTargets++ }
 if ($PSpriteIwadTest) { $selectedTargets++ }
 if ($PSpriteSweepIwadTest) { $selectedTargets++ }
+if ($AnimationTest) { $selectedTargets++ }
+if ($AnimationIntegrationTest) { $selectedTargets++ }
+if ($AnimationIwadTest) { $selectedTargets++ }
+if ($AnimationSweepIwadTest) { $selectedTargets++ }
 if ($M3ReleaseTest) { $selectedTargets++ }
 if ($M3ReleaseIwadTest) { $selectedTargets++ }
 if ($M3ReleaseBenchmark) { $selectedTargets++ }
@@ -485,6 +493,18 @@ if ($PlaneIwadTest) {
 } elseif ($PSpriteSweepIwadTest) {
     $sourceFile = Join-Path $repoRoot 'tests\integration\m4_psprite_sweep_iwad_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M4PSpriteSweepIwadTests.exe'
+} elseif ($AnimationTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\unit\pic_animation_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4AnimationUnitTests.exe'
+} elseif ($AnimationIntegrationTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_animation_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4AnimationTests.exe'
+} elseif ($AnimationIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_animation_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4AnimationIwadTests.exe'
+} elseif ($AnimationSweepIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_animation_sweep_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4AnimationSweepIwadTests.exe'
 } elseif ($M3ReleaseTest) {
     $sourceFile = Join-Path $repoRoot 'tests\integration\m3_release_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M3ReleaseTests.exe'

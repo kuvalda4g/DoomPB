@@ -2919,6 +2919,183 @@ Verification evidence (Windows x64, PureBasic 6.41):
   pinned C sources were used for verification. No owner WAD or private data was
   sent externally.
 
+## M4-06 - texture and flat picture animation (partial M4)
+
+- Implemented only the global picture translation of pinned
+  `p_spec.c` `P_InitPicAnims`/`P_UpdateSpecials`: `animdef_t animdefs[]` rows
+  0..21, `MAXANIMS` 32, `anims[]`/`lastanim`, `texturetranslation[]`,
+  `flattranslation[]`. Scrolling, linedef special 48, switches/buttons, dynamic
+  lighting, sprite/PSprite animation and gameplay remain absent.
+- Source order is preserved exactly: 9 flats (`NUKAGE1..3`, `FWATER1..4`,
+  `SWATER1..4`, `LAVA1..4`, `BLOOD1..3`, `RROCK05..08`, `SLIME01..04`,
+  `SLIME05..08`, `SLIME09..12`) then 13 textures (`BLODGR1..4`,
+  `SLADRIP1..3`, `BLODRIP1..4`, `FIREWALA/FIREWALL`, `GSTFONT1..3`,
+  `FIRELAV3/FIRELAVA`, `FIREMAG1..3`, `FIREBLU1..2`, `ROCKRED1..3`,
+  `BFALL1..4`, `SFALL1..4`, `WFALL1..4`, `DBRAIN1..4`), all speed 8. The table is
+  a checked literal with provenance in `src/Graphics/PicAnimDefs.pbi`; no
+  generator is required for this finite list.
+- Resolution follows the original: absent start means skip (even if the end
+  exists); present start with a missing end is a diagnostic failure; a
+  present-but-malformed start is never treated as skip; `numpics` must be at
+  least 2. Active cycles are resolved once; every included catalog index is
+  range-checked without decoding all images.
+- Flat endpoint lookup reproduces vanilla `W_CheckNumForName` (global last match)
+  followed by `R_FlatNumForName` subtraction of `firstflat`. The port additionally
+  requires the absolute index to equal the current `F_START`/`F_END` catalog
+  entry and the payload to be exactly 4096 bytes. A global match outside the flat
+  namespace, a zero-length marker hole or a wrong-sized flat in an active cycle
+  fails deterministically; it is never silently rebased to a local duplicate.
+- Texture endpoints use the existing `TextureCatalogFindName` semantics (first
+  definition in `TEXTURE1` then `TEXTURE2`, source order, no dedup/reorder) and
+  may cross the set boundary. The NoTexture rule is preserved: catalog index 0 is
+  treated as absent by wall resolution, so an active texture cycle containing
+  index 0 is rejected instead of letting animation create/remove a wall tier.
+  Flat index 0 is a valid flat and is not used as absence.
+- Update formula is exactly the original, with the absolute index `i` and 64-bit
+  `step+i`:
+  `pic = basepic + ((leveltime / speed + i) % numpics)`.
+  `i` is never replaced by `i-basepic`. At base 5/count 3/speed 8, explicit t=0
+  maps 5->7, 6->5, 7->6; t=8/15 is 5->5, 6->6, 7->7; t=16/23 is 5->6, 6->7, 7->5;
+  t=24 repeats t=0. At base 10/count 4, t=0 maps 10->12, 11->13, 12->10, 13->11.
+  The period is `numpics*speed`; the owner global LCM is 96 for the 13 active
+  cycles.
+- `leveltime` is an explicit Doom tic value in 0..2147483647. There is no clock,
+  no accumulation, no interpolation and no dependence on the previous frame.
+  Every build constructs a fresh identity table and applies all active cycles in
+  source order; overlapping ranges use last write and no recursive/chained
+  translation. Disabled or absent config allocates nothing and does not scan
+  animdefs. An enabled zero-active-cycle frame still builds identity tables.
+- Renderer integration is material-only: raw map/sidedef/plane IDs, BSP
+  visibility, clipping, silhouette heights, drawseg capture order, plane creation
+  order, sky/sprite/PSprite resources and Spectre fuzz state are untouched.
+  Wall and flat caches deduplicate by effective ID and compose only effective
+  frames. Flats are translated immediately before the existing cache lookup, so
+  `F_SKY1`/episode sky never goes through the regular flat translation.
+- Pegging asymmetry is preserved explicitly. Opaque middle uses
+  `textureheight[sidedef->midtexture]` and upper default uses
+  `textureheight[sidedef->toptexture]` from the SOURCE definition even when the
+  painted frame is translated; `ML_DONTPEGTOP`, lower default and lower
+  `ML_DONTPEGBOTTOM` are unchanged. Masked middle follows
+  `R_RenderMaskedSegRange` and uses the EFFECTIVE frame height for
+  `ML_DONTPEGBOTTOM`, while default masked pegging is ceiling-based. Effective
+  width/mask and short-height fallback are used for sampling; source height is
+  retained only for the two opaque peg formulas and diagnostics.
+- Masked partial/final interleaving keeps the accepted reverse drawseg order,
+  pending-column consumption exactly once, frozen clip snapshots and effective
+  material metadata. World sprites and PSprites are drawn after that interleaving
+  exactly as before; their geometry, sorting, lighting and fuzz phase do not
+  depend on animation time. A fuzz scenario may legitimately change final bytes
+  outside the animated-material region because fuzz reads the previously built
+  framebuffer; this is stated rather than claimed as a restricted diff.
+- Transactionality: cycle resolution, effective cache composition, selected
+  patch/flat load or late overlay failure leaves the caller target's 64,000 bytes
+  unchanged, publishes `Ready=0`, and releases all private tables/caches. Reset is
+  idempotent and a subsequent frame is byte-identical to the same phase rendered
+  before the failure.
+- CLI `--leveltime` is strict decimal (no sign, fraction, hex, whitespace, empty,
+  junk or overflow), duplicate use is a usage error, and it is accepted only with
+  `--show-textured-walls`, `--show-planes`, `--show-sky`, `--show-masked`,
+  `--show-sprites` or `--show-weapon`. Omission preserves the exact legacy
+  behaviour; explicit 0 evaluates the source formula.
+- Independent synthetic evidence: AN01-AN56 (56/168/0) and ANI01-ANI04
+  (4/224/0). Mapping goldens are generated by integer-only
+  `scripts/gen_pic_animation_golden.py` (`fixture_sha256`
+  `459436ab0b75b8cc2aec051b75aa51539898547d106e2520944551c28e7e3301`,
+  `generator_sha256`
+  `5ae086da8b62d13d1158d746ca4b2bafb7a00ff3095bc1cfb435b866c7a54688`).
+  A second independent full-frame oracle,
+  `scripts/gen_pic_animation_full_golden.py`, reuses only the published
+  M3-06 wall, M4-01 plane, M4-02 sky and M4-03 masked reference formulas and
+  adds its own literal 22-row table/formula. It generates exact 64,000-byte
+  frames for identity, explicit t0 and t8 (hashes `170D4D7B546D4BB0`,
+  `A848BD73DB415CC7`, `A9DBB2F15E06FC2C`; fixture SHA256
+  `b0c0e1d713be4fcb9201e6b2af99156185572a40047e9754db4fe608a53d61cb`,
+  generator SHA256
+  `b98e36e90f6cd567489348def1997705bb94f103821d7ae088e842a54fbcfa98`);
+  all 64,000 bytes match production for identity/t0/t8 and the t88 identity
+  phase. The scene mirrors `animation_support.pbi`, so the dependency is the
+  previously validated synthetic ANI geometry/resources, not DUT output.
+  ANI02 has its own independent overlay oracle,
+  `scripts/gen_pic_animation_overlay_golden.py` (fixture SHA256
+  `466b3302f7c5475258abe941158bfb2ddf3ae1679cf31a859a133aee793e6c05`,
+  generator SHA256
+  `ee98c032470f7355c61168191f3e56397f1a2aeb3d0b1a0e5d7a5b90ebd03599`).
+  It reuses the published wall/plane/sky/masked/sprite/PSprite Python formulas
+  and the independent pre-masked base, then composes partial masked columns
+  behind the world sprite, the sprite with drawseg clipping, the remaining
+  masked columns in reverse drawseg order, and the pistol PSprite. Exact t0/t8
+  hashes are `FA1E9E2C390BEEEF` / `E758AD772055DE51`; both 64,000-byte frames
+  match production. Independent t0 facts: source DBRAIN1 17 -> effective
+  DBRAIN2 18 (width 64/mask 63), t8 effective DBRAIN3 19 (height 96, width
+  32/mask 31, source DBRAIN1 height 128). Both ANI02 masked linedefs have
+  flags `$0004` (two-sided only), so **neither uses ML_DONTPEGBOTTOM (16)**;
+  their `dc_texturemid` is ceiling-based and therefore independent of effective
+  height: `min(front ceiling 128, back ceiling 96)*FRACUNIT - viewz
+  41*FRACUNIT + rowoffset*FRACUNIT`. Near span 0 (rowoffset -3) has production
+  and independently expected texturemid 3,407,872 in both phases; far span 1
+  (rowoffset +2) has 3,735,552 in both phases. `MaskedShortHeight=1` at t8 is a
+  diagnostic only, not a DONTPEGBOTTOM branch. The independent masked oracle's
+  `masked_texturemid()` does use the effective `material["height"]` in its
+  DONTPEGBOTTOM branch, but that branch is not taken by this scene. PATCH
+  posts/holes are preserved; 170 world-sprite rows, 3,000 PSprite writes,
+  10 partial and 515 final masked consumption columns, 40 sprite/masked
+  intersection pixels at t0, 17,880 preserved non-sprite pixels, captured =
+  consumed = 525, pending 0, and byte-identical repeats.
+- Owner replay ANR01-ANR06 (6/675/0): independent raw directory/
+  `TEXTURE1`/`TEXTURE2` audit resolved 13 cycles (9 texture, 4 flat, 9 skipped,
+  LCM 96); every member matched at times 0,7,8,15,16,23,24,32,88 and
+  2147483647. Positive visible animated floor was found over the 36x8 grid at
+  E3M6 heading 0: raw LAVA4 index 76 maps to LAVA1 73 at t0 and LAVA2 74 at t8;
+  plane 2 row 107, 13 independent raw flat+COLORMAP samples per phase all match.
+  Positive visible animated wall at the same scene: lower tier, seg 810, linedef
+  229, side 0, x=13, raw FIREBLU2 162 -> effective FIREBLU1 161 / FIREBLU2 162,
+  128x128 mask 127, raw column 231/wrapped 103, row128 11, COLORMAP map level 11,
+  independent raw PATCH composition expected/actual 183/183 and 188/188.
+  No real animated masked middle was found in the audited E1M6/E3M6 views
+  (BRNSMAL2 raw=effective), so owner animated masked materials are NOT RUN and
+  synthetic ANI02 covers them. E1M6 masked interleaving, E1M1 pistol and E1M5
+  fuzz views rendered with pending columns 0 and deterministic repeats.
+  Owner frame hashes remain **NOT LOCKED** absent an independent same-camera
+  original-C comparison.
+- Animation-enabled owner sweep: 36 harness cases / 2,880 assertions over
+  576/576 map/heading/tick tuples, 576 repeated renders byte-identical.
+  Measured 64,000-byte frame comparison: table_changed_pairs 288,
+  frame_changed_pairs 22, frame_identical_pairs 266, changed pixel
+  min/max/total 1/11,536/56,350, no_visible_material_pairs 263,
+  visible_no_diff_pairs 3, selected_no_diff_pairs 3 (the categories partition:
+  263 + 22 + 3 = 288), visible flat pairs 22 (110,181 translated floor pixels
+  summed over t0 and t8), visible middle/top/bottom/masked pairs 7/2/6/0,
+  pending_bad 0. The earlier lower-tier 0 came from sampling visibility only at
+  t8: E3M6 heading 0 has two translated lower tiers at t0 (FIREBLU2 -> FIREBLU1)
+  and none at t8, so tier visibility is now taken over both phases. Cycle maxima
+  are texture=9, flat=4, total=13; table 2,360 bytes, snapshot allocations 3,
+  full-pipeline max allocations 170, masked+sprite/PSprite cache bytes 95,609.
+  Clamped rows and out-of-post samples are published separately: masked 0/80,
+  sprite 0/4, PSprite 0/0. The three previous sweeps remain untouched at
+  288/288 each (864 legacy combinations; 1,440 total configurations).
+- Known deviations/limits: explicit signed-32 tic domain; texture index 0 cycle
+  rejection; strict flat size/namespace validation; bounded post clamp and
+  closed-door overlap producer rules are inherited unchanged; **duplicate-name,
+  producer-identity and type-based closed-door limitations are not broadened**.
+  No real
+  animated owner masked middle was found in the audited views; synthetic ANI02
+  now independently and byte-exactly covers the world-sprite/PSprite overlay
+  over an animated masked base. Full client RGB comparison, Linux x64 runtime
+  and independent original-C animation frames remain NOT RUN. Owner frame
+  hashes are observed regression anchors, not LOCKED. Synthetic ANI01/ANI02
+  frames are independently generated and byte-exact. A bounded arbitrary
+  camera-position search (sector centroid, floor+41, absolute headings) can hit
+  the accepted signed-`$80000000` `R_ScaleFromGlobalAngle` rejection domain;
+  such candidate views are rejected instead of rendered and remain an M4-07
+  investigation item. Owner floor/wall positives use the normal player-start
+  camera and are unaffected. Version stays `0.3.0`; no commit/tag added.
+- Documentation lookup: Context7 **USED** (library id `/websites/purebasic`,
+  current docs served because 6.41 is not separately indexed) for `Protected Dim`
+  arrays, integer `%`/division and procedure-local declarations. Official
+  PureBasic 6.41 documentation, installed local help and real `pbcompiler`
+  probes confirmed `.q` division/modulo and the `Bool()` comparison requirement
+  for procedure arguments. No WAD or private data was sent externally.
+
 ## Handling of game data
 
 No commercial IWAD/PWAD content, extracted graphics, sounds or music is stored in
