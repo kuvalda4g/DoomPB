@@ -183,6 +183,10 @@ Structure PlaneRenderResult
   WallShortHeightFallbacks.l
   WallCoveredPixels.l
   WallSourceOverlaps.l
+  WallSourceOverlapsVerified.l
+  ProvenanceEnabled.l
+  ProvenanceAllocations.l
+  ProvenanceBytes.q
   NonZeroBytes.l
   ZeroBytes.l
   ComposedTextures.l
@@ -286,6 +290,8 @@ Structure PlaneRenderResult
   MaskedUniquePixels.l
   MaskedRepeatedWrites.l
   MaskedOutOfPostSamples.l
+  MaskedOutOfPostRecordCount.l
+  MaskedOutOfPostRecords.MaskedOutOfPostSample[#MASKEDDRAW_OutOfPostCapacity]
   MaskedClippedPosts.l
   MaskedClampedRows.l
   MaskedOffscreenRows.l
@@ -348,6 +354,8 @@ Structure PlaneRenderResult
   SpriteOffscreenRows.l
   SpriteClampedRows.l
   SpriteOutOfPostSamples.l
+  SpriteOutOfPostRecordCount.l
+  SpriteOutOfPostRecords.SpriteOutOfPostSample[#SPRITEDRAW_OutOfPostCapacity]
   SpriteDrawsegsScanned.l
   SpriteTopAssigned.l
   SpriteBottomAssigned.l
@@ -734,7 +742,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                              *Masked.MaskedRenderConfig = 0,
                              *Sprite.SpriteRenderConfig = 0,
                              *PSprite.PSpriteRenderConfig = 0,
-                             *Anim.PicAnimFrame = 0)
+                             *Anim.PicAnimFrame = 0,
+                             *OverlapTrace.PlaneOverlapTrace = 0)
   Protected cameraX.l = 0
   Protected cameraY.l = 0
   Protected cameraHeading.q = 0
@@ -811,6 +820,13 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   Protected timelineAllocCount.l = 0
   Protected wallCoveredPixels.l = 0
   Protected wallSourceOverlaps.l = 0
+  Protected wallSourceOverlapsVerified.l = 0
+  Protected producerSpan.l = 0
+  Protected provenanceNeeded.i = #False
+  Protected *wallProducers.Long = 0
+  Protected wallProducersMemory.i = 0
+  Protected wallProducersAllocCount.l = 0
+  Protected wallProducersBytes.q = 0
   Protected nonzeroBytes.l = 0
   Protected zeroBytes.l = 0
   ; M4-02 sky locals.
@@ -1259,6 +1275,7 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
                   WallVisibilityLastError()
     Goto PlaneRenderFailure
   EndIf
+  provenanceNeeded = Bool(@planeFrame\ProvenanceEnabled <> 0)
   spanCount = WallVisibilityCount(@visibility)
   If spanCount < 0
     failureText = "PlaneRenderFrame cannot read visibility span count: " + WallVisibilityLastError()
@@ -1617,6 +1634,21 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   *coverage = coverageMemory
   FillMemory(*coverage, Int(#PLANERENDER_CoverageBytes), 0)
 
+  ; Optional closed-door same-producer sidecar: one 32-bit chronological span
+  ; id per pixel (stored id+1, 0 unset), allocated only when the map contains
+  ; closed-door geometry (256,000 bytes max, bounded constant).
+  If provenanceNeeded
+    wallProducersBytes = Int(#PLANERENDER_FramePixelCount) * SizeOf(Long)
+    wallProducersMemory = AllocateMemory(wallProducersBytes)
+    If wallProducersMemory = 0
+      failureText = "PlaneRenderFrame: out of memory for closed-door producer provenance."
+      Goto PlaneRenderFailure
+    EndIf
+    wallProducersAllocCount = 1
+    *wallProducers = wallProducersMemory
+    FillMemory(*wallProducers, Int(wallProducersBytes), 0)
+  EndIf
+
   ; M4-02 mask/context setup happens only after the private frame and wall
   ; coverage exist. Allocation stays outside every band/column/pixel loop.
   If skyDrawEnabled
@@ -1658,6 +1690,12 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   For segmentCount = 0 To spanCount - 1
     *plan = *Result\Plans + segmentCount * SizeOf(WallSpanPlan)
     *texturePlan = *Result\TexturePlans + segmentCount * SizeOf(WallTextureSpanPlan)
+    producerSpan = *plan\SpanIndex
+    If producerSpan <> segmentCount
+      failureText = "PlaneRenderFrame span " + Str(segmentCount) +
+                    " plan SpanIndex mismatch: " + Str(producerSpan) + "."
+      Goto PlaneRenderFailure
+    EndIf
     If maskedRequested
       If DrawSegCaptureBegin(@drawSegs, segmentCount, *plan, *texturePlan) = #False
         failureText = "PlaneRenderFrame span " + Str(segmentCount) +
@@ -1668,14 +1706,16 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     If maskedRequested
       If TexturedWallDrawSpan(@frame, *plan, *texturePlan, @cache, *Projection,
                               @table, *Colormap, @clip, @wallTally, *coverage,
-                              @drawSegs, segmentCount) = #False
+                              @drawSegs, segmentCount, *wallProducers,
+                              producerSpan) = #False
         failureText = "PlaneRenderFrame span " + Str(segmentCount) +
                       " textured wall drawing failed: " + TexturedWallDrawLastError()
         Goto PlaneRenderFailure
       EndIf
     Else
       If TexturedWallDrawSpan(@frame, *plan, *texturePlan, @cache, *Projection,
-                              @table, *Colormap, @clip, @wallTally, *coverage) = #False
+                              @table, *Colormap, @clip, @wallTally, *coverage,
+                              0, -1, *wallProducers, producerSpan) = #False
         failureText = "PlaneRenderFrame span " + Str(segmentCount) +
                       " textured wall drawing failed: " + TexturedWallDrawLastError()
         Goto PlaneRenderFailure
@@ -1719,11 +1759,17 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   EndIf
   If PlaneDrawPlanes(@planeFrame, @flatsCache, *Colormap, @zlight,
                      @frame, *coverage, @planeTally, *Trace,
-                     *skyContextPtr, *planeCoveragePtr, *Anim) = #False
+                     *skyContextPtr, *planeCoveragePtr, *Anim,
+                     *wallProducers, *OverlapTrace) = #False
     failureText = "PlaneRenderFrame plane drawing failed: " + PlaneDrawLastError()
     Goto PlaneRenderFailure
   EndIf
   wallSourceOverlaps = planeTally\SourceWallOverlaps
+  wallSourceOverlapsVerified = planeTally\SourceWallOverlapsVerified
+  If wallSourceOverlapsVerified <> wallSourceOverlaps
+    failureText = "PlaneRenderFrame closed-door source overlaps were not all producer-verified."
+    Goto PlaneRenderFailure
+  EndIf
 
   ; Copy and validate frame/timeline/plane counters before their release.
   If PlaneFrameGetStats(@planeFrame, @visplanes, @findCalls, @findReuse,
@@ -2204,7 +2250,8 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   ; Copied numeric statistics publication. Local owning objects are released.
   allocationTotal = explicitAllocations + visibilityAllocations + clipAllocations +
                     tableAllocCount + zlightAllocCount + frameAllocCount +
-                    coverageAllocCount + planeFrameAllocCount + timelineAllocCount +
+                    coverageAllocCount + wallProducersAllocCount +
+                    planeFrameAllocCount + timelineAllocCount +
                     cacheAllocations + flatCacheAllocCount +
                     skyCache\Allocations + skyMaskAllocCount +
                     drawSegAllocCount + maskedCacheAllocCount + overlayAllocCount +
@@ -2270,6 +2317,10 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   *Result\WallShortHeightFallbacks = wallTally\ShortHeightFallbacks
   *Result\WallCoveredPixels = wallCoveredPixels
   *Result\WallSourceOverlaps = wallSourceOverlaps
+  *Result\WallSourceOverlapsVerified = wallSourceOverlapsVerified
+  *Result\ProvenanceEnabled = Bool(provenanceNeeded)
+  *Result\ProvenanceAllocations = wallProducersAllocCount
+  *Result\ProvenanceBytes = wallProducersBytes
   *Result\NonZeroBytes = nonzeroBytes
   *Result\ZeroBytes = zeroBytes
   *Result\ComposedTextures = cacheCount
@@ -2386,6 +2437,11 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     *Result\MaskedUniquePixels = maskedUniquePixels
     *Result\MaskedRepeatedWrites = maskedRepeatedWrites
     *Result\MaskedOutOfPostSamples = maskedOutOfPostSamples
+  *Result\MaskedOutOfPostRecordCount = maskedTally\OutOfPostRecordCount
+  If maskedTally\OutOfPostRecordCount > 0
+    CopyMemory(@maskedTally\OutOfPostRecords[0], @*Result\MaskedOutOfPostRecords[0],
+               Int(SizeOf(MaskedOutOfPostSample)) * Int(maskedTally\OutOfPostRecordCount))
+  EndIf
     *Result\MaskedClippedPosts = maskedClippedPosts
     *Result\MaskedClampedRows = maskedClampedRows
     *Result\MaskedOffscreenRows = maskedOffscreenRows
@@ -2447,6 +2503,12 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
       *Result\SpriteOffscreenRows = spriteResult\DrawTally\OffscreenRows
       *Result\SpriteClampedRows = spriteResult\DrawTally\ClampedRows
       *Result\SpriteOutOfPostSamples = spriteResult\DrawTally\OutOfPostSamples
+      *Result\SpriteOutOfPostRecordCount = spriteResult\DrawTally\OutOfPostRecordCount
+      If spriteResult\DrawTally\OutOfPostRecordCount > 0
+        CopyMemory(@spriteResult\DrawTally\OutOfPostRecords[0],
+                   @*Result\SpriteOutOfPostRecords[0],
+                   Int(SizeOf(SpriteOutOfPostSample)) * Int(spriteResult\DrawTally\OutOfPostRecordCount))
+      EndIf
       *Result\SpriteDrawsegsScanned = spriteResult\DrawTally\DrawsegsScanned
       *Result\SpriteTopAssigned = spriteResult\DrawTally\TopAssigned
       *Result\SpriteBottomAssigned = spriteResult\DrawTally\BottomAssigned
@@ -2600,6 +2662,11 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     FreeMemory(*coverage)
     *coverage = 0
   EndIf
+  If wallProducersMemory <> 0
+    FreeMemory(wallProducersMemory)
+    wallProducersMemory = 0
+    *wallProducers = 0
+  EndIf
   If baseCopyMemory <> 0
     FreeMemory(baseCopyMemory)
     baseCopyMemory = 0
@@ -2638,6 +2705,9 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
     PSpriteResultReset(@pspriteModel)
   EndIf
   PSpriteDrawResultReset(@pspriteDrawResult)
+  If spriteStarted <> 0
+    SpriteRenderResultReset(@spriteResult)
+  EndIf
   If skyCoverageMemory <> 0
     FreeMemory(skyCoverageMemory)
     skyCoverageMemory = 0
@@ -2669,6 +2739,9 @@ Procedure.i PlaneRenderFrame(*Level.MapLevel, *View.WallView,
   PlaneRenderFailure:
   If coverageMemory <> 0
     FreeMemory(coverageMemory)
+  EndIf
+  If wallProducersMemory <> 0
+    FreeMemory(wallProducersMemory)
   EndIf
   If baseCopyMemory <> 0
     FreeMemory(baseCopyMemory)

@@ -5,9 +5,9 @@ in **PureBasic**. The goal is to reproduce the behaviour of id Software's
 **Linux Doom 1.10** — software renderer, fixed-point arithmetic, 35 Hz game
 ticks and WAD compatibility — rather than to reimagine it.
 
-> **Status: `0.3.0` - M3-07 Windows integration release with an observed annotated v0.3.0 tag, plus the M4-01 + M4-02 + M4-03 + M4-03a + M4-04 + M4-05 + M4-06 partial development slices in the working tree; none of the M4 slices adds a commit/tag.**
-> This release scope is a **wall-only textured preview**, not a playable Doom
-> engine. The executable validates a WAD read-only, decodes `PLAYPAL`,
+> **Status: `0.4.0` - prepared Windows x64 static renderer preview with the M4-01 + M4-02 + M4-03 + M4-03a + M4-04 + M4-05 + M4-06 + M4-07 slices in the working tree; owner acceptance/commit/tag pending, no M4 commit or tag was added by the implementation agent.**
+> This release scope is a **static 320x200 software renderer preview**, not a
+> playable Doom engine or runtime game loop. The executable validates a WAD read-only, decodes `PLAYPAL`,
 > `COLORMAP`, `PNAMES`, `TEXTURE1`/`TEXTURE2`, composes wall textures and flat/
 > sprite metadata, loads and validates the ten vanilla map lumps, derives the
 > player-one static camera, runs the online near-to-far BSP visibility, projects
@@ -235,23 +235,82 @@ ticks and WAD compatibility — rather than to reimagine it.
 > `2E3FB75733EB4121`/`BDE18F1882E3A414`). Owner frame hashes remain observed
 > **NOT LOCKED**; no real animated masked middle was found in the audited owner
 > views (E1M6/E3M6 masked texture BRNSMAL2 stayed raw=effective), so that owner
-> category is **NOT RUN** and remains covered synthetically. Full client RGB
-> comparison and Linux x64 runtime remain **NOT RUN**. A bounded arbitrary
-> camera-position search can still hit the accepted signed `$80000000`
-> `R_ScaleFromGlobalAngle` rejection domain; those candidate views are rejected,
-> not rendered, and remain an M4-07 investigation item. Scrolling,
+> category is **NOT RUN** and remained covered synthetically at M4-06. At that
+> slice full client RGB comparison and Linux x64 runtime were **NOT RUN**;
+> M4-07 below supplies the Windows GUI absolute-RGB gate while Linux x64
+> runtime remains **NOT RUN**. A bounded arbitrary camera-position search can
+> still hit the accepted signed `$80000000` `R_ScaleFromGlobalAngle` rejection
+> domain; M4-07 audited those grazing repros and retained the checked rejection,
+> while its 576-configuration interior sweep renders without rejection.
+> Scrolling,
 > switches/buttons, dynamic lights, sprite/PSprite animation, gameplay and sound
 > remain out of scope.
 >
-> Missing intentionally: sprite/PSprite animation, gameplay, audio/saves/demos
+> M4-07 integrates and audits the static renderer for the prepared v0.4.0
+> Windows x64 preview. Closed-door plane overwrites now require the exact
+> chronological wall producer span to equal the plane band's recorded pre-tier
+> producer span and the matching `ClosedTop`/`ClosedBottom` tier code; ordinary,
+> wrong-tier, missing or unrelated-producer overlaps fail closed. D1-D4 legacy
+> hashes are preserved (`466B9729EBBE2C09`, `D9C25DFF377662C1`,
+> `D5784B5BFA12FD46`, `B13C89D757E4552B`) with 0/3/4/1 verified overlaps, and
+> E4M7 padding behavior is unchanged. Masked and world-sprite out-of-post
+> samples retain the bounded safe clamp and now publish up to 16 inline
+> diagnostic samples; known E1M6 40 masked and E3M6 2 sprite samples remain
+> exact, and the new interior sweep produced 3 masked + 8 sprite samples (0
+> PSprite, separate ClampedRows 0), all independently audited against raw PATCH
+> bytes and COLORMAP with 0 failures. Signed `$80000000+` grazing inputs remain
+> an explicit checked rejection (two exact E1M1 repro tuples documented in
+> `docs/PORTING_NOTES.md`, target unchanged, Ready=0); no masking/clamping was
+> added. A permanent deterministic interior camera sweep selects 36 maps x 2
+> BSP-interior positions with >=8 clearance/>=56 room height/leaf verification
+> (72 positions; budget_used=3967, valid=3170, rejected tiny/not_leaf/not_interior/
+> room/clearance/start 65/518/156/57/66/0) and renders all 576/576 heading
+> configurations at explicit t=8 with byte-identical repeats, 747 verified
+> overlaps across 3 scenarios and max allocations 218/max `SpriteWorkBytes`
+> 172,792 (a partial work counter, not total renderer memory; see
+> `docs/PORTING_NOTES.md`). Four
+> legacy sweeps stay 288+288+288+576=1440; total 2016 configurations.
+>
+> M4-07 also adds opt-in `--frame-out <path>` for all seven map renderer modes:
+> headless exclusive raw output of exactly 64,000 indexed bytes (Windows
+> `CreateFileW(CREATE_NEW)`), no overwrite, no automatic directories, no GUI,
+> partial-file cleanup and FNV-1a64 reporting. A real Windows GUI absolute-RGB
+> gate compared seven cases (canonical synthetic frame, E1M1 default weapon,
+> E4M1 sky/weapon, E1M6 masked/sprite/weapon, E3M6 t=0/t=8, E4M1 pistol+flash)
+> against independently computed palette0 3x RGB: 0/576,000 mismatches, 0
+> PrintWindow-vs-BitBlt disagreements, 960x600 client, DPI 96/unaware, monitor
+> scale 150%, image probe format=32832 pitch=3840 reversedY=1; no `Video.pbi`
+> change was required. A confirmed successful-frame sprite-result leak was
+> fixed; private bytes now plateau (~38.75 MB) and drop to ~37.57 MB after
+> cleanup with 0 failed frames. M4-07 actual Windows results: MR4-01..MR4-40
+> 40 cases/504 assertions/0 failures; MRI01..MRI04 4/125/0; owner MRR01..MRR06
+> 6/245/0; interior sweep 36 harness cases/665 assertions over 576/576
+> configurations; BEN4-01 synthetic 1/14/0 and optional owner 1/24/0 (Windows
+> QPC 10 MHz/1 us; observed synthetic warm median ~13.1 ms, owner medians
+> ~14.9-16.9 ms; static render-only, not gameplay FPS). Aggregate executable
+> results are **1,167 cases / 8,992 assertions / 0 failures** without an IWAD
+> and **1,387 / 18,597 / 0** with it. `scripts/test.ps1` passes **423/423**
+> checks without an IWAD and **582/582** with it, both exit 0.
+> `--version` prints `DoomPB 0.4.0`. Owner frame hashes remain observed
+> **NOT LOCKED**: isolated original-C `r_main.c`/`m_fixed.c`/`tables.c` probes
+> matched `R_ScaleFromGlobalAngle` 113514 (`1BB6A`) and FixedMul/FixedDiv
+> values, but full same-camera original-C frames are **REFERENCE UNAVAILABLE**
+> (`sys/ipc.h`/X11 dependency), so no owner hash is locked. Linux x64 runtime
+> remains **NOT RUN**. Context7 lookup was USED (`/websites/purebasic`, current
+> docs served because 6.41 is not separately indexed) for drawing-buffer
+> readback APIs and verified with PB 6.41 probes. M5 remains untouched.
+>
+> Missing intentionally: runtime sprite/PSprite animation, gameplay loop,
+> input/movement/physics, doors/lifts/switches, dynamic lights, audio/saves/demos
 > and verified Linux x64. The M4-05 weapon preview is a static settled ready
 > state and diagnostic flash composite, not a firing or action tic. `<128`-height texture rows use the documented bounded
 
 > fallback; uncovered mask0 texels follow the composed index0/mask0 policy. CPU
-> timing is a wall-only preview metric, not a Doom FPS claim. Linux x64 runtime
-> is **NOT RUN**. The prior owner release already has release tags
-> v0.0.1-v0.3.0 (all annotated; v0.3.0 dated 2026-11-27); these M4 slices add no
-> commit, tag or push.
+> timing is a static preview metric, not a Doom FPS or 35 Hz gameplay claim.
+> Linux x64 runtime is **NOT RUN**. The prior owner release already has release
+> tags v0.0.1-v0.3.0 (all annotated; v0.3.0 dated 2026-11-27, peeled commit
+> da0a42b6fa0fb641b887070d8621ba94e0367ce5); the M4-01..M4-07 working-tree
+> slices add no commit, tag, staging or push.
 
 ## Legal notice
 
@@ -266,7 +325,7 @@ must never be committed to this repository.
 - **PureBasic 6.41** (full edition) with its command line compiler
   (`pbcompiler`).
 - **Windows x64** is the primary development and verification target for
-  `0.1.0`. **Linux x64** is a required target for 1.0; the Bash scripts exist
+  this v0.4.0 static renderer preview. **Linux x64** is a required target for 1.0; the Bash scripts exist
   but Linux runtime remains **NOT RUN** in this release.
 - No third-party libraries, SDL, C/C++ engine or external game runtime.
 
@@ -454,6 +513,21 @@ repository.
 # Build the optional animation-enabled 36x8x2 owner sweep
 ./scripts/build.ps1 -AnimationSweepIwadTest
 
+# Build the M4-07 renderer release unit tests (MR4-01..MR4-40)
+./scripts/build.ps1 -ReleaseTest
+
+# Build the M4-07 synthetic release integration tests (MRI01..MRI04)
+./scripts/build.ps1 -ReleaseIntegrationTest
+
+# Build the optional M4-07 owner release replay tests (MRR01..MRR06)
+./scripts/build.ps1 -ReleaseIwadTest
+
+# Build the optional M4-07 36-map interior camera sweep (576 configurations)
+./scripts/build.ps1 -CameraSweepIwadTest
+
+# Build the M4-07 BEN4-01 full static renderer benchmark
+./scripts/build.ps1 -ReleaseBenchmark
+
 # Explicit compiler selection
 ./scripts/build.ps1 -CompilerPath 'C:\Program Files\PureBasic\Compilers\pbcompiler.exe'
 ```
@@ -635,6 +709,21 @@ repository.
 # Build the optional animation-enabled 36x8x2 owner sweep
 ./scripts/build.sh --animation-sweep-iwad-test
 
+# Build the M4-07 renderer release unit tests (MR4-01..MR4-40)
+./scripts/build.sh --release-test
+
+# Build the M4-07 synthetic release integration tests (MRI01..MRI04)
+./scripts/build.sh --release-integration-test
+
+# Build the optional M4-07 owner release replay tests (MRR01..MRR06)
+./scripts/build.sh --release-iwad-test
+
+# Build the optional M4-07 36-map interior camera sweep (576 configurations)
+./scripts/build.sh --camera-sweep-iwad-test
+
+# Build the M4-07 BEN4-01 full static renderer benchmark
+./scripts/build.sh --release-benchmark
+
 # Explicit compiler selection
 PB_COMPILER=/opt/purebasic/compilers/pbcompiler ./scripts/build.sh
 ```
@@ -664,12 +753,15 @@ synthetic closed-door/rollback integration (RI01-RI03), the M4-04 sprite unit
 suite (SP01-SP64), its synthetic exact-frame integration (SPI01-SPI04), the M4-05
 PSprite unit suite (PW01-PW56), its synthetic overlay/rollback integration
 (PIW01-PIW04), the M4-06 picture animation unit suite (AN01-AN56), its synthetic
-full-pipeline integration (ANI01-ANI04), and all
+full-pipeline integration (ANI01-ANI04), the M4-07 renderer release unit suite
+(MR4-01-MR4-40), its synthetic release integration (MRI01-MRI04), the BEN4-01
+full static renderer benchmark, and all
 optional IWAD harnesses (NOT RUN without a supplied path; M4-01 PI04, M4-02 SI04,
 M4-03 DI04, M4-03a RR01-RR05 and the 288-scenario sweep, M4-04 SPR-I01-I05 and
 the separate sprite-enabled 288-scenario sweep, M4-05 PWR01-PWR06 and the separate
 PSprite-enabled 288-scenario sweep included, plus M4-06 ANR01-ANR06 and the
-separate 576-tuple animation-enabled sweep),
+separate 576-tuple animation-enabled sweep, and M4-07 MRR01-MRR06 plus the
+separate 576-configuration interior camera sweep with raw `--frame-out` CLI checks),
 plus smoke tests against the produced executable. They need no game data and no graphical
 display for the synthetic suite; no window is opened by the automated suite
 without an explicit IWAD path. `--show-title`, `--show-walls` and
@@ -682,7 +774,8 @@ reported separately when a display is actually available.
 ./scripts/test.ps1 -IwadPath 'D:\path\to\legally-owned\DOOM.WAD'
 # Windows; adds read-only M3-03/M3-04 I04, M3-05 WI04, M3-06 TI04, M3-07 RI04,
 # M4-01 PI04, M4-02 SI04, M4-03 DI04, M4-05 PWR01-PWR06, the PSprite-enabled
-# 288-scenario sweep and --map-info CLI checks
+# 288-scenario sweep, all M4-07 optional suites (MRR01-MRR06, interior camera
+# sweep, owner BEN4-01), frame-out CLI checks and --map-info CLI checks
 ```
 
 ```bash
@@ -691,7 +784,8 @@ reported separately when a display is actually available.
 IWAD_PATH=/path/to/legally-owned/DOOM.WAD ./scripts/test.sh
 # Linux; adds read-only M3-03/M3-04 I04, M3-05 WI04, M3-06 TI04, M3-07 RI04,
 # M4-01 PI04, M4-02 SI04, M4-03 DI04, M4-05 PWR01-PWR06, the PSprite-enabled
-# 288-scenario sweep and --map-info CLI checks
+# 288-scenario sweep, all M4-07 optional suites (MRR01-MRR06, interior camera
+# sweep, owner BEN4-01), frame-out CLI checks and --map-info CLI checks
 ```
 
 A test run fails with a non-zero exit code if any check fails.
@@ -733,6 +827,11 @@ DoomPB --iwad <path> --show-<mode> <ExMy> --leveltime <ticks>
                                         update time (strict decimal tics,
                                         0..2147483647) for the six textured
                                         previews; omitted = legacy identity.
+DoomPB --iwad <path> --show-<mode> <ExMy> --frame-out <path>
+                                        Optional M4-07 headless raw indexed
+                                        capture for any of the seven map renderer
+                                        modes: exactly 64,000 palette-index bytes,
+                                        exclusive no-overwrite write, no GUI.
 DoomPB                                   Print the bootstrap status and exit.
 ```
 
@@ -767,8 +866,17 @@ fist, pistol, shotgun, chaingun, rocket/missile, plasma, bfg or chainsaw, and
 composite, not a firing tic. `--leveltime <ticks>` opts into M4-06 static picture
 animation at an explicit evaluated Doom tic (0..2147483647); it is valid only
 with the six textured previews and its omission preserves the legacy identity
-frame exactly. None of these previews has gameplay, animation looping, firing,
-ammo, inventory, HUD, sound or a game loop.
+frame exactly. `--frame-out <path>` is opt-in for any of the seven map renderer
+modes (`--show-walls`, `--show-textured-walls`, `--show-planes`, `--show-sky`,
+`--show-masked`, `--show-sprites`, `--show-weapon`), preserves `--weapon`,
+`--weapon-flash` and `--leveltime` eligibility, and writes exactly the final
+64,000 raw row-major palette-index bytes with no header, palette, RGB or console
+text; it never overwrites an existing path, creates no parent directories, opens
+no GUI, reports the indexed FNV-1a64 hash and exits. Viewing the raw file requires
+the owner's WAD/PLAYPAL; keep captures in ignored build/ and never commit frames.
+It is rejected with metadata-only commands and `--show-title`. Non-Windows builds fail closed in validation/writing without creating output until native exclusive-create verification; no Linux atomic/no-overwrite guarantee is claimed. None of these
+previews has gameplay, runtime animation looping, firing, ammo, inventory, HUD,
+sound or a game loop.
 | Exit code | Meaning |
 |---|---|
 | `0` | Success |

@@ -70,10 +70,10 @@ XIncludeFile "../../tests/integration/wall_texture_support.pbi"
 #M3REL_ViewWidth = 320
 #M3REL_ViewHeight = 200
 #M3REL_FramePixelCount = 64000
-; After the mandatory release gates pass, the production default is 0.3.0
+; After the mandatory release gates pass, the production default is 0.4.0
 ; (prepared release scope; owner commit/tag remain pending). This single constant
 ; and MR36's expected CLI version are updated together and must stay in sync.
-#M3REL_ExpectedVersion = "0.3.0"
+#M3REL_ExpectedVersion = "0.4.0"
 
 #M3REL_FrameSeparator = "\"
 CompilerIf #PB_Compiler_OS = #PB_OS_Windows

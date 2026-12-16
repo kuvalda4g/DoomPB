@@ -78,6 +78,8 @@ XIncludeFile "SkyDraw.pbi"
 
 #PLANE_DRAW_TraceMagic = $504C5451
 #PLANE_DRAW_MaxTraceSpans = 262144
+#PLANE_DRAW_OverlapMagic = $504C4F56
+#PLANE_DRAW_MaxOverlapRecords = 262144
 #PLANE_DRAW_ContextMagic = $504C4444
 
 Structure PlaneDrawTally
@@ -102,6 +104,7 @@ Structure PlaneDrawTally
   CeilingPixels.l
   ; Closed-door source-legal wall/plane overlaps (see WallSpanDefs coverage codes).
   SourceWallOverlaps.l
+  SourceWallOverlapsVerified.l
   ; M4-02 sky-mode extension. These stay zero in legacy --show-planes mode.
   SkyMarkedBands.l
   SkyMarkedPixels.l
@@ -160,6 +163,35 @@ Structure PlaneSpanTrace
   Allocations.l
 EndStructure
 
+; Opt-in bounded diagnostic trace of every producer-verified closed-door
+; wall/plane overlap. Chronology/producer identity is still enforced in
+; production without this allocation; tests and owner sweeps enable it to
+; report exact coordinates and numeric provenance. Wall seg/linedef/side are
+; resolved by the caller from the retained result plans using WallSpanIndex.
+Structure PlaneOverlapRecord
+  X.l
+  Y.l
+  WallSpanIndex.l
+  PlaneBandSpan.l
+  PlaneIndex.l
+  PlaneHeight.l
+  PlaneFlatPic.l
+  PlaneLight.l
+  PlaneIsFloor.l
+  MarkedTop.l
+  MarkedBottom.l
+  CoverageCode.l
+EndStructure
+
+Structure PlaneOverlapTrace
+  Magic.l
+  Ready.l
+  Count.l
+  Capacity.l
+  *Records.PlaneOverlapRecord
+  Allocations.l
+EndStructure
+
 Structure PlaneDrawContext
   Magic.l
   *Frame.PlaneFrame
@@ -172,6 +204,10 @@ Structure PlaneDrawContext
   *Trace.PlaneSpanTrace
   *SkyCoverage.Byte
   *PlaneCoverage.Byte
+  *WallProducers.Long
+  *BandOwners.Long
+  ProvenanceEnabled.l
+  *OverlapTrace.PlaneOverlapTrace
   PlaneIndex.l
   PlaneHeight.l
   LightNum.l
@@ -433,6 +469,164 @@ Procedure.i PlaneSpanTraceGetSpan(*Trace.PlaneSpanTrace, SpanIndex.l,
 EndProcedure
 
 ; ---------------------------------------------------------------------------
+; Bounded closed-door overlap provenance trace (opt-in diagnostic)
+; ---------------------------------------------------------------------------
+
+Procedure.i PlaneOverlapTraceIsValid(*Trace.PlaneOverlapTrace)
+  ProcedureReturn Bool(*Trace <> 0 And *Trace\Magic = #PLANE_DRAW_OverlapMagic And
+                        *Trace\Ready <> 0)
+EndProcedure
+
+Procedure.i PlaneOverlapTraceReset(*Trace.PlaneOverlapTrace)
+  If *Trace = 0
+    PlaneDrawSetError("Plane overlap trace pointer is null.")
+    ProcedureReturn #False
+  EndIf
+  If *Trace\Magic = #PLANE_DRAW_OverlapMagic
+    If *Trace\Records <> 0
+      If *Trace\Capacity < 1 Or *Trace\Capacity > #PLANE_DRAW_MaxOverlapRecords Or
+         *Trace\Count < 0 Or *Trace\Count > *Trace\Capacity
+        PlaneDrawSetError("Plane overlap trace owned pointer/capacity metadata is inconsistent.")
+        ProcedureReturn #False
+      EndIf
+      FreeMemory(*Trace\Records)
+    EndIf
+  ElseIf *Trace\Magic <> 0
+    PlaneDrawSetError("Plane overlap trace has an unrecognized Magic value.")
+    ProcedureReturn #False
+  ElseIf *Trace\Records <> 0
+    PlaneDrawSetError("Plane overlap trace has an unexplained record pointer without a Magic value.")
+    ProcedureReturn #False
+  EndIf
+  FillMemory(*Trace, Int(SizeOf(PlaneOverlapTrace)), 0)
+  *Trace\Magic = #PLANE_DRAW_OverlapMagic
+  PlaneDrawSetError("")
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i PlaneOverlapTraceBegin(*Trace.PlaneOverlapTrace,
+                                  MaxRecords.l = #PLANE_DRAW_MaxOverlapRecords)
+  Protected bytes.q
+  Protected memory.i
+
+  PlaneDrawSetError("")
+  If *Trace = 0
+    PlaneDrawSetError("PlaneOverlapTraceBegin: trace pointer is null.")
+    ProcedureReturn #False
+  EndIf
+  If *Trace\Magic <> 0 And *Trace\Magic <> #PLANE_DRAW_OverlapMagic
+    PlaneDrawSetError("PlaneOverlapTraceBegin: trace has an unrecognized Magic value.")
+    ProcedureReturn #False
+  EndIf
+  If PlaneOverlapTraceReset(*Trace) = #False
+    ProcedureReturn #False
+  EndIf
+  If MaxRecords < 1 Or MaxRecords > #PLANE_DRAW_MaxOverlapRecords
+    PlaneDrawSetError("Plane overlap trace capacity is outside 1.." +
+                      Str(#PLANE_DRAW_MaxOverlapRecords) + ": " + Str(MaxRecords) + ".")
+    ProcedureReturn #False
+  EndIf
+  bytes = Int(MaxRecords) * Int(SizeOf(PlaneOverlapRecord))
+  If bytes <= 0 Or bytes <> Int(MaxRecords) * Int(SizeOf(PlaneOverlapRecord))
+    PlaneDrawSetError("Plane overlap trace byte arithmetic is invalid.")
+    ProcedureReturn #False
+  EndIf
+  memory = AllocateMemory(bytes)
+  If memory = 0
+    PlaneDrawSetError("Out of memory while allocating the bounded plane overlap trace.")
+    ProcedureReturn #False
+  EndIf
+  FillMemory(memory, Int(bytes), 0)
+  *Trace\Ready = 1
+  *Trace\Capacity = MaxRecords
+  *Trace\Records = memory
+  *Trace\Allocations = 1
+  gPlaneDraw_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i PlaneOverlapTraceAdd(*Trace.PlaneOverlapTrace, X.l, Y.l,
+                                 WallSpanIndex.l, PlaneBandSpan.l,
+                                 PlaneIndex.l, PlaneHeight.l, PlaneFlatPic.l,
+                                 PlaneLight.l, PlaneIsFloor.l,
+                                 MarkedTop.l, MarkedBottom.l, CoverageCode.l)
+  Protected *record.PlaneOverlapRecord
+
+  PlaneDrawSetError("")
+  If *Trace = 0
+    ProcedureReturn #True
+  EndIf
+  If PlaneOverlapTraceIsValid(*Trace) = #False
+    PlaneDrawSetError("Plane overlap trace add: trace is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If X < 0 Or X > #PLANE_DRAW_ViewWidth - 1 Or Y < 0 Or Y > #PLANE_DRAW_ViewHeight - 1 Or
+     WallSpanIndex < 0 Or PlaneBandSpan < 0 Or PlaneIndex < 0 Or
+     PlaneHeight < 0 Or PlaneFlatPic < 0 Or PlaneLight < -32768 Or PlaneLight > 32767 Or
+     MarkedTop < 0 Or MarkedTop > #PLANE_DRAW_ViewHeight - 1 Or
+     MarkedBottom < MarkedTop Or MarkedBottom > #PLANE_DRAW_ViewHeight - 1 Or
+     (CoverageCode <> #WALLCOVER_ClosedTop And CoverageCode <> #WALLCOVER_ClosedBottom)
+    PlaneDrawSetError("Plane overlap trace record fields are invalid.")
+    ProcedureReturn #False
+  EndIf
+  If *Trace\Count >= *Trace\Capacity Or *Trace\Records = 0
+    PlaneDrawSetError("Plane overlap trace budget is exhausted under cap " + Str(*Trace\Capacity) + ".")
+    ProcedureReturn #False
+  EndIf
+  *record = *Trace\Records + Int(*Trace\Count) * SizeOf(PlaneOverlapRecord)
+  *record\X = X
+  *record\Y = Y
+  *record\WallSpanIndex = WallSpanIndex
+  *record\PlaneBandSpan = PlaneBandSpan
+  *record\PlaneIndex = PlaneIndex
+  *record\PlaneHeight = PlaneHeight
+  *record\PlaneFlatPic = PlaneFlatPic
+  *record\PlaneLight = PlaneLight
+  *record\PlaneIsFloor = PlaneIsFloor
+  *record\MarkedTop = MarkedTop
+  *record\MarkedBottom = MarkedBottom
+  *record\CoverageCode = CoverageCode
+  *Trace\Count + 1
+  gPlaneDraw_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i PlaneOverlapTraceGetStats(*Trace.PlaneOverlapTrace,
+                                      *Count.Long, *Capacity.Long, *Allocations.Long)
+  If PlaneOverlapTraceIsValid(*Trace) = #False
+    PlaneDrawSetError("Plane overlap trace statistics: trace is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Count <> 0
+    PokeL(*Count, *Trace\Count)
+  EndIf
+  If *Capacity <> 0
+    PokeL(*Capacity, *Trace\Capacity)
+  EndIf
+  If *Allocations <> 0
+    PokeL(*Allocations, *Trace\Allocations)
+  EndIf
+  gPlaneDraw_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i PlaneOverlapTraceGet(*Trace.PlaneOverlapTrace, Index.l,
+                                  *Record.PlaneOverlapRecord)
+  If PlaneOverlapTraceIsValid(*Trace) = #False
+    PlaneDrawSetError("Plane overlap trace access: trace is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Record = 0 Or Index < 0 Or Index >= *Trace\Count Or *Trace\Records = 0
+    PlaneDrawSetError("Plane overlap trace index/output is invalid.")
+    ProcedureReturn #False
+  EndIf
+  CopyMemory(*Trace\Records + Int(Index) * SizeOf(PlaneOverlapRecord), *Record,
+             SizeOf(PlaneOverlapRecord))
+  gPlaneDraw_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+; ---------------------------------------------------------------------------
 ; R_MapPlane exact row parameters
 ; ---------------------------------------------------------------------------
 
@@ -555,7 +749,10 @@ Procedure.i PlaneDrawOneSpan(*Target.FrameBuffer, *Coverage.Byte,
                              FirstX.l, LastX.l, *Tally.PlaneDrawTally,
                              *Pixels.Long, *SkyCoverage.Byte = 0,
                              *PlaneCoverage.Byte = 0,
-                             AllowedWallCode.l = #WALLCOVER_None)
+                             AllowedWallCode.l = #WALLCOVER_None,
+                             *WallProducers.Long = 0,
+                             *BandOwners.Long = 0,
+                             *TraceContext.PlaneDrawContext = 0)
   Protected rowWidth.l
   Protected pixel.l
   Protected count.l
@@ -570,6 +767,11 @@ Procedure.i PlaneDrawOneSpan(*Target.FrameBuffer, *Coverage.Byte,
   Protected mappedValue.i
   Protected destinationOffset.q
   Protected coverageValue.i
+  Protected wallProducerRaw.l
+  Protected bandProducerRaw.l
+  Protected ownerColumn.l
+  Protected traceTop.l
+  Protected traceBottom.l
   Protected localPixels.l = 0
 
   PlaneDrawSetError("")
@@ -659,10 +861,68 @@ Procedure.i PlaneDrawOneSpan(*Target.FrameBuffer, *Coverage.Byte,
     If coverageValue <> 0
       If coverageValue = AllowedWallCode And AllowedWallCode <> #WALLCOVER_None
         ; Source-legal closed-door tier/plane overlap: R_DrawPlanes runs after
-        ; the wall pass, so the regular plane owns the final pixel. Clear the
-        ; wall coverage mark for the disjoint base-layer accounting and count
-        ; the source-ordered overwrite explicitly.
+        ; the wall pass, so the regular plane owns the final pixel. Accept only
+        ; when the wall pixel's closed-door tier producer span equals the
+        ; plane band's recorded pre-tier mark producer span.
+        If AllowedWallCode <> #WALLCOVER_ClosedTop And
+           AllowedWallCode <> #WALLCOVER_ClosedBottom
+          PlaneDrawSetError("Plane span draw: invalid closed-door allowance code at x=" +
+                            Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
+          ProcedureReturn #False
+        EndIf
+        If *WallProducers = 0 Or *BandOwners = 0
+          PlaneDrawSetError("Plane span draw: closed-door overlap lacks producer provenance at x=" +
+                            Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
+          ProcedureReturn #False
+        EndIf
+        wallProducerRaw = PeekL(*WallProducers + destinationOffset.q * SizeOf(Long))
+        ownerColumn = Int(FirstX) + Int(pixel) + 1
+        If ownerColumn < 0 Or ownerColumn > #PLANE_PaddedColumns - 1
+          PlaneDrawSetError("Plane span draw: plane band owner column escaped the guarded board.")
+          ProcedureReturn #False
+        EndIf
+        bandProducerRaw = PeekL(*BandOwners + ownerColumn * SizeOf(Long))
+        If wallProducerRaw <= 0
+          PlaneDrawSetError("Plane span draw: closed-door wall pixel has no recorded producer span at x=" +
+                            Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
+          ProcedureReturn #False
+        EndIf
+        If bandProducerRaw <= 0
+          PlaneDrawSetError("Plane span draw: plane band column has no recorded producer span at x=" +
+                            Str(FirstX + pixel) + ", y=" + Str(Row) + ".")
+          ProcedureReturn #False
+        EndIf
+        If wallProducerRaw <> bandProducerRaw
+          PlaneDrawSetError("Plane span draw: closed-door producer mismatch at x=" +
+                            Str(FirstX + pixel) + ", y=" + Str(Row) +
+                            ": wall span " + Str(wallProducerRaw - 1) +
+                            ", plane band span " + Str(bandProducerRaw - 1) + ".")
+          ProcedureReturn #False
+        EndIf
+        If *TraceContext <> 0 And *TraceContext\OverlapTrace <> 0
+          If PlaneColumnValue(*TraceContext\Frame, *TraceContext\PlaneIndex,
+                              FirstX + pixel, #True, @traceTop) = #False Or
+             PlaneColumnValue(*TraceContext\Frame, *TraceContext\PlaneIndex,
+                              FirstX + pixel, #False, @traceBottom) = #False
+            PlaneDrawSetError("Plane span draw: overlap trace plane band read failed: " +
+                              PlanesLastError())
+            ProcedureReturn #False
+          EndIf
+          If PlaneOverlapTraceAdd(*TraceContext\OverlapTrace, FirstX + pixel, Row,
+                                  wallProducerRaw - 1, bandProducerRaw - 1,
+                                  *TraceContext\PlaneIndex,
+                                  *TraceContext\PlaneHeight,
+                                  *TraceContext\RawFlatPic,
+                                  *TraceContext\LightNum,
+                                  *TraceContext\PlaneIsFloor,
+                                  traceTop, traceBottom,
+                                  AllowedWallCode) = #False
+            PlaneDrawSetError("Plane span draw: overlap trace add failed: " + PlaneDrawLastError())
+            ProcedureReturn #False
+          EndIf
+        EndIf
         *Tally\SourceWallOverlaps + 1
+        *Tally\SourceWallOverlapsVerified + 1
         PokeA(*Coverage + destinationOffset.q, #WALLCOVER_None)
       Else
         If coverageValue <> #WALLCOVER_Wall And
@@ -775,7 +1035,8 @@ Procedure.i PlaneDrawRowSpan(*Context.PlaneDrawContext, Row.l,
   If PlaneDrawOneSpan(*target, *coverage, *image, *colormap, @params, Row,
                       FirstX, LastX, *tally, @pixels,
                       *Context\SkyCoverage, *Context\PlaneCoverage,
-                      allowedWallCode) = #False
+                      allowedWallCode, *Context\WallProducers,
+                      *Context\BandOwners, *Context) = #False
     ProcedureReturn #False
   EndIf
   *tally\PlanePixels + pixels
@@ -931,7 +1192,9 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
                             *Trace.PlaneSpanTrace = 0,
                             *Sky.SkyDrawContext = 0,
                             *PlaneCoverage.Byte = 0,
-                            *Anim.PicAnimFrame = 0)
+                            *Anim.PicAnimFrame = 0,
+                            *WallProducers.Long = 0,
+                            *OverlapTrace.PlaneOverlapTrace = 0)
   Protected workTally.PlaneDrawTally
   Protected context.PlaneDrawContext
   Protected *record.PlaneRecord
@@ -976,6 +1239,10 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
   Protected skyEnabled.i = #False
 
   PlaneDrawSetError("")
+  If *OverlapTrace <> 0 And PlaneOverlapTraceIsValid(*OverlapTrace) = #False
+    PlaneDrawSetError("PlaneDrawPlanes: supplied overlap provenance trace is not initialized.")
+    ProcedureReturn #False
+  EndIf
   If *Frame = 0 Or PlaneFrameIsValid(*Frame) = #False
     PlaneDrawSetError("PlaneDrawPlanes: plane frame is not initialized.")
     ProcedureReturn #False
@@ -1207,6 +1474,14 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
       ; sky pass. Legacy callers pass 0 and keep the exact old behaviour.
       context\PlaneCoverage = *PlaneCoverage
     EndIf
+    context\WallProducers = *WallProducers
+    context\BandOwners = 0
+    context\ProvenanceEnabled = *Frame\ProvenanceEnabled
+    context\OverlapTrace = *OverlapTrace
+    If *Frame\ProvenanceEnabled <> 0 And *Frame\Owners <> 0
+      context\BandOwners = *Frame\Owners +
+                           Int(planeIndex) * Int(#PLANE_PaddedColumns) * SizeOf(Long)
+    EndIf
     context\PlaneIndex = planeIndex
     context\PlaneHeight = planeHeight
     context\LightNum = lightNum
@@ -1282,6 +1557,7 @@ Procedure.i PlaneDrawPlanes(*Frame.PlaneFrame, *Cache.PlaneFlatCache,
   *Tally\FloorPixels = workTally\FloorPixels
   *Tally\CeilingPixels = workTally\CeilingPixels
   *Tally\SourceWallOverlaps = workTally\SourceWallOverlaps
+  *Tally\SourceWallOverlapsVerified = workTally\SourceWallOverlapsVerified
   If skyEnabled
     *Tally\SkyMarkedBands = skyTally\MarkedBands
     *Tally\SkyMarkedPixels = skyTally\MarkedPixels

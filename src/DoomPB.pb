@@ -35,10 +35,11 @@ XIncludeFile "Graphics/Palette.pbi"
 XIncludeFile "Graphics/Patch.pbi"
 XIncludeFile "Graphics/FrameBuffer.pbi"
 XIncludeFile "Graphics/Video.pbi"
+XIncludeFile "Platform/FrameOutput.pbi"
 XIncludeFile "Map/MapLoader.pbi"
 
 #DoomPB_Name    = "DoomPB"
-#DoomPB_Version = "0.3.0"
+#DoomPB_Version = "0.4.0"
 
 ; Exit-code convention shared with scripts/test.ps1 and scripts/test.sh.
 #DoomPB_ExitOk      = 0
@@ -169,6 +170,11 @@ Procedure PrintHelp()
   PrintN("                     Opt-in M4-06 static picture animation update time, an")
   PrintN("                     explicit nonnegative Doom tic value 0..2147483647")
   PrintN("                     (not a live timer); valid with the six textured previews")
+  PrintN("      --frame-out <path>")
+  PrintN("                     M4-07 headless output for the seven map renderer modes:")
+  PrintN("                     write exactly 64,000 raw row-major palette index bytes")
+  PrintN("                     (no header/palette/RGB) to a new file and exit without")
+  PrintN("                     opening a window; never overwrites an existing path")
   PrintN("")
   PrintN("Without options " + #DoomPB_Name + " prints its bootstrap status and exits.")
   PrintN("WAD metadata, named lookup, TITLEPIC presentation, M3-05 wall-only")
@@ -427,7 +433,7 @@ EndProcedure
 ; M3-04 ordered visibility spans, renders a real 320x200 debug-color frame
 ; transactionally and presents it at 3x. Prints metadata/hashes only, never WAD
 ; bytes, texture/flat pixels, coordinates or screenshots. No fallback camera.
-Procedure.i ShowWalls(Path.s, MapName.s)
+Procedure.i ShowWalls(Path.s, MapName.s, FrameOutPath.s = "")
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -470,7 +476,15 @@ Procedure.i ShowWalls(Path.s, MapName.s)
   Protected paletteCount.l = 0
   Protected windowTitle.s = ""
   Protected errorText.s = ""
+  Protected frameWritten.q = 0
   Protected exitCode.i = #DoomPB_ExitFailure
+
+  If FrameOutPath <> ""
+    If FrameOutputValidateDestination(FrameOutPath) = #False
+      PrintN(#DoomPB_Name + ": " + FrameOutputLastError())
+      ProcedureReturn #DoomPB_ExitFailure
+    EndIf
+  EndIf
 
   If WADOpen(Path) = #False
     PrintN(#DoomPB_Name + ": " + WADLastError())
@@ -645,12 +659,23 @@ Procedure.i ShowWalls(Path.s, MapName.s)
     PrintN("Frame: 320x200 row-major indexed plane, at " + Str(#VIDEO_DefaultScale) +
            "x nearest-neighbour presentation.")
     PrintN("Frame hash (FNV-1a64, 64000 palette bytes): " + WallFrameHashHex64(hash))
-    PrintN("Close the window to exit.")
-    windowTitle = "DoomPB - M3-05 wall-only debug colors (" + canonical + ")"
-    If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
-      errorText = "Cannot show the wall-only frame: " + VideoLastError()
+    If FrameOutPath <> ""
+      If FrameOutputWriteExclusive(FrameOutPath, target\Pixels, target\PixelCount, @frameWritten) = #False
+        errorText = "Cannot write frame output: " + FrameOutputLastError()
+      ElseIf frameWritten <> target\PixelCount
+        errorText = "Frame output byte count disagrees with the rendered frame."
+      Else
+        PrintN("Frame output: " + Str(frameWritten) + " raw indexed palette bytes written (no header, palette or RGB conversion).")
+        exitCode = #DoomPB_ExitOk
+      EndIf
     Else
-      exitCode = #DoomPB_ExitOk
+      PrintN("Close the window to exit.")
+      windowTitle = "DoomPB - M3-05 wall-only debug colors (" + canonical + ")"
+      If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
+        errorText = "Cannot show the wall-only frame: " + VideoLastError()
+      Else
+        exitCode = #DoomPB_ExitOk
+      EndIf
     EndIf
   EndIf
 
@@ -683,7 +708,8 @@ EndProcedure
 ; Prints metadata/counters/FNV only, never WAD bytes, texture pixels, coordinates
 ; or screenshots. No fallback camera.
 Procedure.i ShowTexturedWalls(Path.s, MapName.s,
-                              LevelTimeEnabled.i = #False, LevelTime.l = 0)
+                              LevelTimeEnabled.i = #False, LevelTime.l = 0,
+                              FrameOutPath.s = "")
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -764,7 +790,15 @@ Procedure.i ShowTexturedWalls(Path.s, MapName.s,
   Protected colormapCount.l = 0
   Protected windowTitle.s = ""
   Protected errorText.s = ""
+  Protected frameWritten.q = 0
   Protected exitCode.i = #DoomPB_ExitFailure
+
+  If FrameOutPath <> ""
+    If FrameOutputValidateDestination(FrameOutPath) = #False
+      PrintN(#DoomPB_Name + ": " + FrameOutputLastError())
+      ProcedureReturn #DoomPB_ExitFailure
+    EndIf
+  EndIf
 
   If WADOpen(Path) = #False
     PrintN(#DoomPB_Name + ": " + WADLastError())
@@ -1018,15 +1052,26 @@ Procedure.i ShowTexturedWalls(Path.s, MapName.s,
     Else
       PrintN("Picture animation: disabled (identity translation tables, no allocation).")
     EndIf
-    PrintN("Close the window to exit.")
-    windowTitle = "DoomPB - Textured Walls - " + canonical
-    If LevelTimeEnabled
-      windowTitle + " - t=" + Str(LevelTime)
-    EndIf
-    If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
-      errorText = "Cannot show the textured wall-only frame: " + VideoLastError()
+    If FrameOutPath <> ""
+      If FrameOutputWriteExclusive(FrameOutPath, target\Pixels, target\PixelCount, @frameWritten) = #False
+        errorText = "Cannot write frame output: " + FrameOutputLastError()
+      ElseIf frameWritten <> target\PixelCount
+        errorText = "Frame output byte count disagrees with the rendered frame."
+      Else
+        PrintN("Frame output: " + Str(frameWritten) + " raw indexed palette bytes written (no header, palette or RGB conversion).")
+        exitCode = #DoomPB_ExitOk
+      EndIf
     Else
-      exitCode = #DoomPB_ExitOk
+      PrintN("Close the window to exit.")
+      windowTitle = "DoomPB - Textured Walls - " + canonical
+      If LevelTimeEnabled
+        windowTitle + " - t=" + Str(LevelTime)
+      EndIf
+      If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
+        errorText = "Cannot show the textured wall-only frame: " + VideoLastError()
+      Else
+        exitCode = #DoomPB_ExitOk
+      EndIf
     EndIf
   EndIf
 
@@ -1062,7 +1107,8 @@ EndProcedure
 Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
                            SpriteEnabled.i = #False, PSpriteEnabled.i = #False,
                            WeaponId.i = 1, WeaponFlash.i = #False,
-                           LevelTimeEnabled.i = #False, LevelTime.l = 0)
+                           LevelTimeEnabled.i = #False, LevelTime.l = 0,
+                           FrameOutPath.s = "")
   Protected canonical.s = MapCanonicalName(MapName)
   Protected wadOpened.i = #False
   Protected palIndex.i
@@ -1335,6 +1381,11 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
   Protected wallOutOfFrameColumns.l = 0
   Protected wallTextureSamples.l = 0
   Protected wallCoveredPixels.l = 0
+  Protected wallSourceOverlaps.l = 0
+  Protected wallSourceOverlapsVerified.l = 0
+  Protected provenanceEnabled.l = 0
+  Protected provenanceAlloc.l = 0
+  Protected provenanceBytes.q = 0
   Protected nonzeroBytes.l = 0
   Protected zeroBytes.l = 0
   Protected composedTextures.l = 0
@@ -1367,7 +1418,15 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
   Protected colormapCount.l = 0
   Protected windowTitle.s = ""
   Protected errorText.s = ""
+  Protected frameWritten.q = 0
   Protected exitCode.i = #DoomPB_ExitFailure
+
+  If FrameOutPath <> ""
+    If FrameOutputValidateDestination(FrameOutPath) = #False
+      PrintN(#DoomPB_Name + ": " + FrameOutputLastError())
+      ProcedureReturn #DoomPB_ExitFailure
+    EndIf
+  EndIf
 
   If WADOpen(Path) = #False
     PrintN(#DoomPB_Name + ": " + WADLastError())
@@ -1618,8 +1677,16 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
       errorText = "The combined frame contains zero textured wall pixels."
     ElseIf nonzeroBytes <= 0
       errorText = "The combined frame contains zero nonzero palette bytes."
-    ElseIf wallCoveredPixels <> wallDrawnPixels
-      errorText = "Wall coverage marks disagree with painted wall pixels."
+    ElseIf wallCoveredPixels + renderResult\WallSourceOverlaps <> wallDrawnPixels
+      errorText = "Wall coverage marks plus verified closed-door source overlaps disagree with painted wall pixels."
+    ElseIf renderResult\WallSourceOverlapsVerified <> renderResult\WallSourceOverlaps
+      errorText = "Closed-door source overlaps were not all producer-verified."
+    Else
+      wallSourceOverlaps = renderResult\WallSourceOverlaps
+      wallSourceOverlapsVerified = renderResult\WallSourceOverlapsVerified
+      provenanceEnabled = renderResult\ProvenanceEnabled
+      provenanceAlloc = renderResult\ProvenanceAllocations
+      provenanceBytes = renderResult\ProvenanceBytes
     EndIf
   EndIf
   If errorText = "" And *animPtr <> 0
@@ -2118,7 +2185,12 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
            ", empty columns " + Str(wallEmptyColumns) + ", out-of-frame columns " +
            Str(wallOutOfFrameColumns) + "; texels sampled " + Str(wallTextureSamples))
     PrintN("Explicit wall coverage: covered cells " + Str(wallCoveredPixels) +
-           ", equal to painted wall pixels; plane overlap aborts explicitly.")
+           ", painted wall pixels " + Str(wallDrawnPixels) +
+           ", producer-verified closed-door source overlaps " +
+           Str(wallSourceOverlapsVerified) + "/" + Str(wallSourceOverlaps) +
+           " (provenance enabled " + Str(provenanceEnabled) +
+           ", allocations " + Str(provenanceAlloc) +
+           ", bytes " + Str(provenanceBytes) + "); other plane overlap aborts explicitly.")
     PrintN("Used-texture cache: composed " + Str(composedTextures) +
            " from " + Str(requestedReferences) + " tier references, reused " +
            Str(reusedReferences) + "; masked middles deferred " + Str(maskedMidSpans) +
@@ -2151,25 +2223,38 @@ Procedure.i ShowPlanesCore(Path.s, MapName.s, SkyEnabled.i, MaskedEnabled.i,
     Else
       PrintN("Picture animation: disabled (identity translation tables, no allocation).")
     EndIf
-    PrintN("Close the window to exit.")
-    If PSpriteEnabled
-      windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked + Sprites + Weapon - " + canonical
-    ElseIf SpriteEnabled
-      windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked + Sprites - " + canonical
-    ElseIf MaskedEnabled
-      windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked - " + canonical
-    ElseIf SkyEnabled
-      windowTitle = "DoomPB - Textured Walls + Flats + Sky - " + canonical
-    Else
-      windowTitle = "DoomPB - Textured Walls + Flats - " + canonical
-    EndIf
-    If LevelTimeEnabled
-      windowTitle + " - t=" + Str(LevelTime)
-    EndIf
-    If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
-      errorText = "Cannot show the combined wall+plane frame: " + VideoLastError()
-    Else
-      exitCode = #DoomPB_ExitOk
+    If errorText = ""
+      If FrameOutPath <> ""
+        If FrameOutputWriteExclusive(FrameOutPath, target\Pixels, target\PixelCount, @frameWritten) = #False
+          errorText = "Cannot write frame output: " + FrameOutputLastError()
+        ElseIf frameWritten <> target\PixelCount
+          errorText = "Frame output byte count disagrees with the rendered frame."
+        Else
+          PrintN("Frame output: " + Str(frameWritten) + " raw indexed palette bytes written (no header, palette or RGB conversion).")
+          exitCode = #DoomPB_ExitOk
+        EndIf
+      Else
+        PrintN("Close the window to exit.")
+        If PSpriteEnabled
+          windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked + Sprites + Weapon - " + canonical
+        ElseIf SpriteEnabled
+          windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked + Sprites - " + canonical
+        ElseIf MaskedEnabled
+          windowTitle = "DoomPB - Textured Walls + Flats + Sky + Masked - " + canonical
+        ElseIf SkyEnabled
+          windowTitle = "DoomPB - Textured Walls + Flats + Sky - " + canonical
+        Else
+          windowTitle = "DoomPB - Textured Walls + Flats - " + canonical
+        EndIf
+        If LevelTimeEnabled
+          windowTitle + " - t=" + Str(LevelTime)
+        EndIf
+        If VideoShowFramebuffer(@target, @palette, #VIDEO_DefaultScale, windowTitle) = #False
+          errorText = "Cannot show the combined wall+plane frame: " + VideoLastError()
+        Else
+          exitCode = #DoomPB_ExitOk
+        EndIf
+      EndIf
     EndIf
   EndIf
 
@@ -2200,29 +2285,34 @@ EndProcedure
 
 ; Legacy --show-planes wrapper: identical signature/behaviour and no sky resource
 ; acquisition. --show-sky reuses the same resource-loading pipeline explicitly.
-Procedure.i ShowPlanes(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #False, #False, #False, #False, 1, #False, LevelTimeEnabled, LevelTime)
+Procedure.i ShowPlanes(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0,
+                       FrameOutPath.s = "")
+  ProcedureReturn ShowPlanesCore(Path, MapName, #False, #False, #False, #False, 1, #False, LevelTimeEnabled, LevelTime, FrameOutPath)
 EndProcedure
 
-Procedure.i ShowSky(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #False, #False, #False, 1, #False, LevelTimeEnabled, LevelTime)
+Procedure.i ShowSky(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0,
+                    FrameOutPath.s = "")
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #False, #False, #False, 1, #False, LevelTimeEnabled, LevelTime, FrameOutPath)
 EndProcedure
 
-Procedure.i ShowMasked(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #False, #False, 1, #False, LevelTimeEnabled, LevelTime)
+Procedure.i ShowMasked(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0,
+                       FrameOutPath.s = "")
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #False, #False, 1, #False, LevelTimeEnabled, LevelTime, FrameOutPath)
 EndProcedure
 
 ; M4-04 opt-in static sprite preview: sky + masked + sprites in one pipeline.
-Procedure.i ShowSprites(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0)
-  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True, #False, 1, #False, LevelTimeEnabled, LevelTime)
+Procedure.i ShowSprites(Path.s, MapName.s, LevelTimeEnabled.i = #False, LevelTime.l = 0,
+                        FrameOutPath.s = "")
+  ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True, #False, 1, #False, LevelTimeEnabled, LevelTime, FrameOutPath)
 EndProcedure
 
 ; M4-05 opt-in static ready weapon PSprite preview: world sprites + masked +
 ; sky, then the two ordered PSprite slots. No firing/tic/ammo simulation.
 Procedure.i ShowWeapon(Path.s, MapName.s, WeaponId.i, FlashEnabled.i,
-                       LevelTimeEnabled.i = #False, LevelTime.l = 0)
+                       LevelTimeEnabled.i = #False, LevelTime.l = 0,
+                       FrameOutPath.s = "")
   ProcedureReturn ShowPlanesCore(Path, MapName, #True, #True, #True, #True,
-                                 WeaponId, FlashEnabled, LevelTimeEnabled, LevelTime)
+                                 WeaponId, FlashEnabled, LevelTimeEnabled, LevelTime, FrameOutPath)
 EndProcedure
 
 Define argumentCount.i
@@ -2255,6 +2345,8 @@ Define weaponOptionSeen.i = #False
 Define weaponFlash.i = #False
 Define levelTimeSeen.i = #False
 Define levelTimeValue.l = 0
+Define frameOutSeen.i = #False
+Define framePath.s = ""
 Define sawIwad.i = #False
 Define index.i
 Define parseError.s = ""
@@ -2317,6 +2409,9 @@ ElseIf argumentCount = 1
       exitCode = #DoomPB_ExitUsage
     Case "--leveltime"
       PrintUsageError("'--leveltime' requires a nonnegative tic value and one of the six textured preview modes.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--frame-out"
+      PrintUsageError("'--frame-out' requires a path and one of the seven map renderer modes.")
       exitCode = #DoomPB_ExitUsage
     Default
       PrintUsageError("unknown option '" + argument + "'.")
@@ -2518,6 +2613,20 @@ Else
             parseError = "'--leveltime' requires a strict decimal integer in 0..2147483647."
           EndIf
         EndIf
+      Case "--frame-out"
+        If frameOutSeen
+          parseError = "duplicate '--frame-out' option."
+        ElseIf index + 1 >= argumentCount
+          parseError = "'--frame-out' requires an output path."
+        Else
+          index + 1
+          framePath = ProgramParameter(index)
+          If framePath = ""
+            parseError = "'--frame-out' requires a non-empty output path."
+          Else
+            frameOutSeen = #True
+          EndIf
+        EndIf
       Default
         parseError = "unknown option '" + argument + "'."
     EndSelect
@@ -2540,6 +2649,9 @@ Else
   ElseIf levelTimeSeen And (showTexturedWalls = 0 And showPlanes = 0 And showSky = 0 And showMasked = 0 And showSprites = 0 And showWeapon = 0)
     PrintUsageError("'--leveltime' is valid only with '--show-textured-walls', '--show-planes', '--show-sky', '--show-masked', '--show-sprites' or '--show-weapon'.")
     exitCode = #DoomPB_ExitUsage
+  ElseIf frameOutSeen And (showWalls = 0 And showTexturedWalls = 0 And showPlanes = 0 And showSky = 0 And showMasked = 0 And showSprites = 0 And showWeapon = 0)
+    PrintUsageError("'--frame-out' is valid only with one of the seven map renderer modes ('--show-walls', '--show-textured-walls', '--show-planes', '--show-sky', '--show-masked', '--show-sprites' or '--show-weapon'); it is not valid with metadata commands or '--show-title'.")
+    exitCode = #DoomPB_ExitUsage
   ElseIf dumpInfo And sawIwad
     exitCode = DumpWadInfo(wadPath)
   ElseIf lumpInfo And sawIwad
@@ -2549,20 +2661,20 @@ Else
   ElseIf mapInfo And sawIwad
     exitCode = PrintMapInfo(wadPath, mapName)
   ElseIf showWalls And sawIwad
-    exitCode = ShowWalls(wadPath, wallsMapName)
+    exitCode = ShowWalls(wadPath, wallsMapName, framePath)
   ElseIf showTexturedWalls And sawIwad
-    exitCode = ShowTexturedWalls(wadPath, texturedMapName, levelTimeSeen, levelTimeValue)
+    exitCode = ShowTexturedWalls(wadPath, texturedMapName, levelTimeSeen, levelTimeValue, framePath)
   ElseIf showPlanes And sawIwad
-    exitCode = ShowPlanes(wadPath, planesMapName, levelTimeSeen, levelTimeValue)
+    exitCode = ShowPlanes(wadPath, planesMapName, levelTimeSeen, levelTimeValue, framePath)
   ElseIf showSky And sawIwad
-    exitCode = ShowSky(wadPath, skyMapName, levelTimeSeen, levelTimeValue)
+    exitCode = ShowSky(wadPath, skyMapName, levelTimeSeen, levelTimeValue, framePath)
   ElseIf showMasked And sawIwad
-    exitCode = ShowMasked(wadPath, maskedMapName, levelTimeSeen, levelTimeValue)
+    exitCode = ShowMasked(wadPath, maskedMapName, levelTimeSeen, levelTimeValue, framePath)
   ElseIf showSprites And sawIwad
-    exitCode = ShowSprites(wadPath, spritesMapName, levelTimeSeen, levelTimeValue)
+    exitCode = ShowSprites(wadPath, spritesMapName, levelTimeSeen, levelTimeValue, framePath)
   ElseIf showWeapon And sawIwad
     exitCode = ShowWeapon(wadPath, weaponMapName, weaponId, weaponFlash,
-                          levelTimeSeen, levelTimeValue)
+                          levelTimeSeen, levelTimeValue, framePath)
   ElseIf dumpInfo
     PrintUsageError("'--dump-info' requires '--iwad <path>'.")
     exitCode = #DoomPB_ExitUsage

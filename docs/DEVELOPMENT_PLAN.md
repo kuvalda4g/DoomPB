@@ -343,16 +343,18 @@ Owner IWAD unchanged 12,408,292 bytes/MD5
 
 **Основные модули:** `Planes.pbi`, `Sprites.pbi`, расширение `Draw.pbi` и `RenderMain.pbi`.
 
-**Текущий статус:** M4-01, M4-02, M4-03, M4-03a, M4-04, M4-05 and M4-06
-PARTIAL development slices are present in the working tree; full M4 remains open.
-Version stays `0.3.0`. M4-04 is a static single-player Ultra-Violence sprite
-preview slice, not a running game. M4-05 adds a static, settled ready-state
-first-person weapon PSprites overlay and a diagnostic first-flash composite;
-neither is a gameplay tick, firing simulation, animation, HUD, weapon switch or
-release. M4-06 adds the deterministic global texture/flat picture translation of
-`P_InitPicAnims`/`P_UpdateSpecials` at an explicit zero-to-max-tic leveltime; it
-does not add scrolling, switches/buttons, dynamic lights, sprite/PSprite
-animation, gameplay or a runtime animation loop.
+**Текущий статус:** M4-01, M4-02, M4-03, M4-03a, M4-04, M4-05, M4-06 and
+M4-07 are complete in the working tree as a prepared v0.4.0 Windows x64 static
+renderer preview pending owner acceptance/commit/tag. This is not a playable
+game, runtime 35 Hz loop or Linux-verified build; M5 below is untouched. M4-04 is
+a static single-player Ultra-Violence sprite preview, M4-05 adds a static settled
+ready-state first-person weapon PSprites overlay and diagnostic first-flash
+composite (not a gameplay tick/firing/animation/HUD/switch), M4-06 adds
+deterministic global texture/flat picture translation at explicit
+zero-to-max-tic leveltime, and M4-07 integrates provenance, bounded out-of-post
+diagnostics, headless raw capture, real GUI absolute-RGB verification, interior
+camera sweep and the full static renderer benchmark. Runtime sprite/PSprite
+animation, gameplay, HUD and audio remain deferred to M5+.
 
 Actual Windows verification: M4-01 PL01-PL60 60 cases/214 assertions/0 failures;
 PI01-PI03 3/76/0; owner PI04 1/150/0; M4-02 SK01-SK48 48/349/0; SI01-SI03 3/140/0;
@@ -399,6 +401,32 @@ source-ordered plane overlap), live `ceilingclip` chronology shared by dry/debug
 textured/drawseg paths, E4M7 genuine trailing sentinel bytes accepted, 40 E1M6
 default-view out-of-post samples independently classified and retained behind the
 counted bounded clamp. See `docs/tasks/M4_03A_OPEN_TASKS.md`.
+
+M4-07 actual Windows verification: MR4-01..MR4-40 40 cases/504 assertions/0
+failures; MRI01..MRI04 4/125/0; owner MRR01..MRR06 6/245/0; new deterministic
+interior camera sweep 36 harness cases/665 assertions over 576/576
+map/position/heading configurations (36 maps x 2 BSP-interior positions x 8
+headings at t=8, 576 byte-identical repeats, 747 producer-verified overlaps
+across 3 scenarios, 3 masked + 8 sprite out-of-post samples independently
+raw-audited with 0 failures, 0 PSprite); BEN4-01 benchmark synthetic 1/14/0 and
+owner 1/24/0. Aggregate executable results are **1,167 cases / 8,992 assertions
+/ 0 failures** without IWAD and **1,387 / 18,597 / 0** with owner IWAD; full
+scripts pass **423/423** no-IWAD and **582/582** owner-IWAD, exit 0. Legacy four
+sweeps unchanged at 288+288+288+576 = 1440 configurations; total 2016 with the
+new 576-configuration interior sweep. Real 960x600 GUI absolute RGB matched
+7 cases with 0/576,000 mismatches (PrintWindow vs BitBlt 0 disagreements; no
+`Video.pbi` change). `--frame-out` writes exactly 64,000 exclusive raw indexed
+bytes with no GUI (all seven modes checked; non-Windows fails closed until
+native exclusive-create verification). A confirmed sprite-result success-path
+leak was fixed;
+private bytes plateau ~38.75 MB during repeat batches and drop ~37.57 MB after
+cleanup. Signed-angle `$80000000+` grazing inputs remain checked rejections and
+are documented with two exact repro tuples; all 576 selected interior
+configurations render. Owner hashes remain NOT LOCKED (isolated original-C
+arithmetic/table probes matched, full same-camera C frames REFERENCE UNAVAILABLE);
+Linux x64 runtime remains NOT RUN. Version is prepared as `0.4.0` pending owner
+acceptance; no M4 commit/tag added; M5 untouched. See `docs/releases/v0.4.0.md`
+and `docs/PORTING_NOTES.md`.
 
 - [ ] Visplanes, полы, потолки, flats и небо: M4-01 PARTIAL — online
   `R_FindPlane`/`R_CheckPlane`, pre-clip marks, real 64x64 `FlatLoad` floors/
@@ -453,9 +481,12 @@ counted bounded clamp. See `docs/tasks/M4_03A_OPEN_TASKS.md`.
 
 **Критерий готовности:** статический кадр E1M1 выглядит как Doom (стены, полы,
 потолки, свет, спрайты); нет систематических артефактов прозрачности/сортировки.
-M4-04 adds the static sprite layer and M4-05 the static PSprites layer, but full
-M4 still does not meet this full criterion: sprite/PSprite animation and
-independent C same-camera comparison are still open.
+For the prepared v0.4.0 Windows x64 static renderer preview, M4-01..M4-07 pass
+the accepted synthetic/owner regressions, all 2016 real-IWAD sweep
+configurations, real GUI absolute-RGB comparison and full rollback/memory
+audits. Full M4 does not claim a playable runtime or universal source
+equivalence: runtime sprite/PSprite animation, gameplay, Linux x64 runtime and
+full same-camera original-C comparison remain deferred/NOT LOCKED (M5+).
 
 ### M5 — Игровой цикл, ввод, движение (`v0.5.0`)
 

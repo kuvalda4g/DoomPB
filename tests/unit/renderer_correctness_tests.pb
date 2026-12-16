@@ -488,6 +488,8 @@ Procedure TestRC12()
   Protected params.PlaneMapParams
   Protected tally.PlaneDrawTally
   Protected *cov = AllocateMemory(#RC_Pixels)
+  Protected *prods = AllocateMemory(#RC_Pixels * 4)
+  Protected *owners = AllocateMemory(322 * 4)
   Protected pixels.l = 0
 
   BeginCase("RC12", "Closed-door source overlap code is the only permitted plane overwrite")
@@ -497,6 +499,8 @@ Procedure TestRC12()
   Check(Bool(MakeColor(@color)), "RC12 colormap built")
   Check(Bool(PlaneDrawTallyReset(@tally)), "RC12 tally initialized")
   FillMemory(*cov, #RC_Pixels, 0)
+  FillMemory(*prods, #RC_Pixels * 4, 0)
+  FillMemory(*owners, 322 * 4, 0)
   params\XFrac = 0
   params\YFrac = 0
   params\XStep = 65536
@@ -504,28 +508,40 @@ Procedure TestRC12()
   params\MapIndex = 0
   PokeA(*cov + 119 * 320 + 87, #WALLCOVER_Wall)
   Check(Bool(PlaneDrawOneSpan(@frame, *cov, @flat, @color, @params, 119, 87, 87,
-                              @tally, @pixels) = #False),
+                              @tally, @pixels, 0, 0, #WALLCOVER_None,
+                              *prods, *owners) = #False),
         "RC12 ordinary wall coverage still aborts")
   FillMemory(*cov, #RC_Pixels, 0)
   PokeA(*cov + 119 * 320 + 87, #WALLCOVER_ClosedTop)
+  PokeL(*prods + (119 * 320 + 87) * 4, 6)
+  PokeL(*owners + (87 + 1) * 4, 6)
   Check(Bool(PlaneDrawOneSpan(@frame, *cov, @flat, @color, @params, 119, 87, 87,
-                              @tally, @pixels, 0, 0, #WALLCOVER_ClosedTop)),
-        "RC12 closed-door upper/floor overlap permitted")
+                              @tally, @pixels, 0, 0, #WALLCOVER_ClosedTop,
+                              *prods, *owners)),
+        "RC12 closed-door upper/floor same-producer overlap permitted")
   Check(Bool(PeekA(*cov + 119 * 320 + 87) = #WALLCOVER_None And
-             tally\SourceWallOverlaps = 1),
+             tally\SourceWallOverlaps = 1 And
+             tally\SourceWallOverlapsVerified = 1),
         "RC12 permitted overwrite clears wall ownership and is counted")
   PokeA(*cov + 120 * 320 + 88, #WALLCOVER_ClosedTop)
   Check(Bool(PlaneDrawOneSpan(@frame, *cov, @flat, @color, @params, 120, 88, 88,
-                              @tally, @pixels, 0, 0, #WALLCOVER_ClosedBottom) = #False),
+                              @tally, @pixels, 0, 0, #WALLCOVER_ClosedBottom,
+                              *prods, *owners) = #False),
         "RC12 cross-type closed-door overlap still aborts")
   PokeA(*cov + 121 * 320 + 89, #WALLCOVER_Wall)
   Check(Bool(PlaneDrawOneSpan(@frame, *cov, @flat, @color, @params, 121, 89, 89,
-                              @tally, @pixels, 0, 0, #WALLCOVER_ClosedTop) = #False),
+                              @tally, @pixels, 0, 0, #WALLCOVER_ClosedTop,
+                              *prods, *owners) = #False),
         "RC12 ordinary wall code is not hidden by an active allowance")
   PokeA(*cov + 122 * 320 + 90, #WALLCOVER_ClosedBottom)
+  PokeL(*prods + (122 * 320 + 90) * 4, 6)
+  PokeL(*owners + (90 + 1) * 4, 6)
   Check(Bool(PlaneDrawOneSpan(@frame, *cov, @flat, @color, @params, 122, 90, 90,
-                              @tally, @pixels, 0, 0, #WALLCOVER_ClosedBottom)),
-        "RC12 closed-door lower/ceiling overlap permitted symmetrically")
+                              @tally, @pixels, 0, 0, #WALLCOVER_ClosedBottom,
+                              *prods, *owners)),
+        "RC12 closed-door lower/ceiling same-producer overlap permitted symmetrically")
+  FreeMemory(*owners)
+  FreeMemory(*prods)
   FreeMemory(*cov)
   FlatImageReset(@flat)
   FrameBufferReset(@frame)

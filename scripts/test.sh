@@ -3152,7 +3152,7 @@ else
 fi
 printf '\n== Smoke tests ==\n'
 
-check_case '--version exits with 0 and prints DoomPB 0.3.0' 0 '^DoomPB 0\.3\.0$' --version
+check_case '--version exits with 0 and prints DoomPB 0.4.0' 0 '^DoomPB 0\.4\.0$' --version
 check_case '--help exits with 0 and prints usage' 0 '^Usage:' --help
 
 # --help also has to mention both options; check that separately to keep the
@@ -3486,6 +3486,193 @@ check_case 'missing --leveltime value exits with 2' 2 'requires a tic value' --i
 check_case 'duplicate --leveltime exits with 2' 2 'duplicate' --iwad definitely-missing-doompb.wad --show-planes E1M1 --leveltime 8 --leveltime 8
 check_case '--leveltime with --show-walls exits with 2' 2 'valid only with' --iwad definitely-missing-doompb.wad --show-walls E1M1 --leveltime 8
 check_case '--leveltime without a mode exits with 2' 2 'valid only with' --leveltime 8
+
+printf '\n== M4-07 release suites ==\n'
+release_test_bin="${REPO_ROOT}/build/DoomPB-M4ReleaseTests"
+release_integration_bin="${REPO_ROOT}/build/DoomPB-M4ReleaseIntegrationTests"
+release_iwad_bin="${REPO_ROOT}/build/DoomPB-M4ReleaseIwadTests"
+camera_sweep_bin="${REPO_ROOT}/build/DoomPB-M4CameraSweepIwadTests"
+release_benchmark_bin="${REPO_ROOT}/build/DoomPB-M4ReleaseBenchmark"
+
+"${BUILD_SCRIPT}" --check --release-test
+release_unit_check_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${release_unit_check_status}" -eq 0 ]; then
+    printf 'PASS: M4-07 release unit syntax check passes\n'
+else
+    printf 'FAIL: M4-07 release unit syntax check failed\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+"${BUILD_SCRIPT}" --release-test
+release_unit_output="$("${release_test_bin}" 2>&1)"
+release_unit_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${release_unit_status}" -eq 0 ] && printf '%s\n' "${release_unit_output}" | grep -q 'Cases: 40, assertions: 504, failures: 0'; then
+    printf 'PASS: M4-07 MR4-01..MR4-40 unit suite runs 40 cases/504 assertions/0 failures\n'
+else
+    printf 'FAIL: M4-07 release unit suite failed\n%s\n' "${release_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --check --release-integration-test
+release_integration_check_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${release_integration_check_status}" -eq 0 ]; then
+    printf 'PASS: M4-07 release integration syntax check passes\n'
+else
+    printf 'FAIL: M4-07 release integration syntax check failed\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+"${BUILD_SCRIPT}" --release-integration-test
+release_integration_output="$("${release_integration_bin}" 2>&1)"
+release_integration_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${release_integration_status}" -eq 0 ] && printf '%s\n' "${release_integration_output}" | grep -q 'Cases: 4, assertions: 125, failures: 0'; then
+    printf 'PASS: M4-07 MRI01..MRI04 synthetic integration runs 4 cases/125 assertions/0 failures\n'
+else
+    printf 'FAIL: M4-07 release integration failed\n%s\n' "${release_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --check --release-iwad-test
+release_iwad_check_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${release_iwad_check_status}" -eq 0 ]; then
+    printf 'PASS: M4-07 owner release syntax check passes\n'
+else
+    printf 'FAIL: M4-07 owner release syntax check failed\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+"${BUILD_SCRIPT}" --release-iwad-test
+"${BUILD_SCRIPT}" --check --camera-sweep-iwad-test
+camera_sweep_check_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${camera_sweep_check_status}" -eq 0 ]; then
+    printf 'PASS: M4-07 camera sweep syntax check passes\n'
+else
+    printf 'FAIL: M4-07 camera sweep syntax check failed\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+"${BUILD_SCRIPT}" --camera-sweep-iwad-test
+if [ -z "${IWAD_PATH}" ] || [ ! -f "${IWAD_PATH}" ]; then
+    release_iwad_no_path="$("${release_iwad_bin}" 2>&1)"
+    release_iwad_no_path_status=$?
+    camera_sweep_no_path="$("${camera_sweep_bin}" 2>&1)"
+    camera_sweep_no_path_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${release_iwad_no_path_status}" -eq 0 ] && [ "${camera_sweep_no_path_status}" -eq 0 ] &&
+       printf '%s\n' "${release_iwad_no_path}" | grep -q 'NOT RUN' &&
+       printf '%s\n' "${camera_sweep_no_path}" | grep -q 'NOT RUN'; then
+        printf 'PASS: M4-07 optional owner harnesses report NOT RUN without a path\n'
+    else
+        printf 'FAIL: M4-07 optional harness NOT RUN contract failed\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+else
+    release_iwad_output="$("${release_iwad_bin}" "${IWAD_PATH}" 2>&1)"
+    release_iwad_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${release_iwad_status}" -eq 0 ] && printf '%s\n' "${release_iwad_output}" | grep -Eq 'cases=6 assertions=[0-9]+ failures=0' &&
+       printf '%s\n' "${release_iwad_output}" | grep -q 'D1 exact legacy hash 466B9729EBBE2C09 preserved' &&
+       printf '%s\n' "${release_iwad_output}" | grep -q 'D4 exact legacy hash B13C89D757E4552B preserved' &&
+       printf '%s\n' "${release_iwad_output}" | grep -q 'E1M6 h=\$40000000 replay 40 clamps matches raw PATCH count' &&
+       printf '%s\n' "${release_iwad_output}" | grep -q 'E1M5 world fuzz 11, PSprite phase 11->48 with 2037 writes' &&
+       printf '%s\n' "${release_iwad_output}" | grep -q 'ordered first-256 PSprite fuzz region equals independent replay' &&
+       printf '%s\n' "${release_iwad_output}" | grep -q 'E3M6 raw=76 (LAVA4) t0=73 (LAVA1) t8=74 (LAVA2)' &&
+       printf '%s\n' "${release_iwad_output}" | grep -q 'IWAD size=12408292 md5=c4fe9fd920207691a9f493668e0a2083'; then
+        printf 'PASS: M4-07 MRR01..MRR06 owner release replay runs 6 cases/0 failures\n'
+    else
+        printf 'FAIL: M4-07 owner release replay failed\n%s\n' "${release_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    camera_sweep_output="$("${camera_sweep_bin}" "${IWAD_PATH}" 2>&1)"
+    camera_sweep_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${camera_sweep_status}" -eq 0 ] &&
+       printf '%s\n' "${camera_sweep_output}" | grep -q 'scenarios=576 success=576 failed_tuples=0 selected_positions=72 repeat_equal=576' &&
+       printf '%s\n' "${camera_sweep_output}" | grep -Eq 'cases=36 assertions=[0-9]+ failures=0'; then
+        printf 'PASS: M4-07 interior camera sweep 576/576 selected tuples deterministic\n'
+    else
+        printf 'FAIL: M4-07 interior camera sweep failed\n%s\n' "${camera_sweep_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
+
+"${BUILD_SCRIPT}" --check --release-benchmark
+release_benchmark_check_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${release_benchmark_check_status}" -eq 0 ]; then
+    printf 'PASS: M4-07 release benchmark syntax check passes\n'
+else
+    printf 'FAIL: M4-07 release benchmark syntax check failed\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+"${BUILD_SCRIPT}" --release-benchmark
+release_benchmark_output="$("${release_benchmark_bin}" 2>&1)"
+release_benchmark_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${release_benchmark_status}" -eq 0 ] && printf '%s\n' "${release_benchmark_output}" | grep -q 'Cases: 1, assertions: 14, failures: 0' &&
+   printf '%s\n' "${release_benchmark_output}" | grep -q 'BEN4 cold: warmups=2 measured=11' &&
+   printf '%s\n' "${release_benchmark_output}" | grep -q 'BEN4 warm: warmups=20 measured=100' &&
+   printf '%s\n' "${release_benchmark_output}" | grep -q 'BEN4 convert3x: warmups=20 measured=100'; then
+    printf 'PASS: M4-07 BEN4-01 synthetic benchmark runs and records cold/warm/conversion timings\n'
+else
+    printf 'FAIL: M4-07 BEN4-01 benchmark failed\n%s\n' "${release_benchmark_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${help_output}" | grep -q -- '--frame-out'; then
+    printf 'PASS: --help documents the M4-07 --frame-out option\n'
+else
+    printf 'FAIL: --help does not document --frame-out\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+frame_out_cli="${REPO_ROOT}/build/m4_07_frame_out_cli.bin"
+rm -f "${frame_out_cli}"
+check_case '--frame-out without arguments exits with 2' 2 '' --frame-out
+check_case '--frame-out without a renderer mode exits with 2' 2 'valid only' --frame-out "${frame_out_cli}"
+check_case '--frame-out with metadata command exits with 2' 2 'valid only' --dump-info --frame-out "${frame_out_cli}"
+check_case '--frame-out with --show-title exits with 2' 2 'valid only' --show-title --frame-out "${frame_out_cli}"
+check_case '--frame-out missing path exits with 2' 2 'requires an output path' --show-planes E1M1 --frame-out
+check_case 'duplicate --frame-out exits with 2' 2 'duplicate' --show-planes E1M1 --frame-out "${frame_out_cli}" --frame-out "${frame_out_cli}.2"
+check_case '--frame-out with invalid --leveltime combination exits with 2' 2 'valid only with' --show-walls E1M1 --frame-out "${frame_out_cli}" --leveltime 0
+check_case '--frame-out with missing WAD exits with 1' 1 'Cannot open WAD' --iwad definitely-missing-doompb.wad --show-planes E1M1 --frame-out "${frame_out_cli}"
+CHECKS=$((CHECKS + 1))
+if [ ! -e "${frame_out_cli}" ]; then
+    printf 'PASS: failed render does not create --frame-out file\n'
+else
+    printf 'FAIL: failed render created --frame-out file\n' >&2
+    FAILURES=$((FAILURES + 1))
+    rm -f "${frame_out_cli}"
+fi
+
+
+if [ -n "${IWAD_PATH}" ] && [ -f "${IWAD_PATH}" ]; then
+    frame_out_owner="${REPO_ROOT}/build/m4 07 frame out cli.bin"
+    rm -f "${frame_out_owner}"
+    frame_out_output="$("${BIN}" --iwad "${IWAD_PATH}" --show-planes E1M1 --frame-out "${frame_out_owner}" 2>&1)"
+    frame_out_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${frame_out_status}" -eq 0 ] && printf '%s\n' "${frame_out_output}" | grep -q 'Frame output: 64000 raw indexed palette bytes written' &&
+       [ -f "${frame_out_owner}" ] && [ "$(wc -c < "${frame_out_owner}" | tr -d ' ')" = "64000" ]; then
+        printf 'PASS: owner --frame-out show-planes writes exactly 64000 raw bytes without GUI\n'
+    else
+        printf 'FAIL: owner --frame-out show-planes failed\n%s\n' "${frame_out_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    existing_output="$("${BIN}" --iwad "${IWAD_PATH}" --show-planes E1M1 --frame-out "${frame_out_owner}" 2>&1)"
+    existing_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${existing_status}" -eq 1 ] && printf '%s\n' "${existing_output}" | grep -q 'already exists' &&
+       [ "$(wc -c < "${frame_out_owner}" | tr -d ' ')" = "64000" ]; then
+        printf 'PASS: owner --frame-out refuses existing destination and preserves 64000 bytes\n'
+    else
+        printf 'FAIL: owner --frame-out existing destination contract failed\n%s\n' "${existing_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+    rm -f "${frame_out_owner}"
+fi
 
 printf '\n'
 if [ "${FAILURES}" -ne 0 ]; then

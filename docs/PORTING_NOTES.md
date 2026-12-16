@@ -3096,6 +3096,272 @@ Verification evidence (Windows x64, PureBasic 6.41):
   probes confirmed `.q` division/modulo and the `Bool()` comparison requirement
   for procedure arguments. No WAD or private data was sent externally.
 
+## M4-07 - renderer integration, correctness audit and prepared v0.4.0
+
+- Scope: final static 320x200 software renderer preview (walls, planes/flats,
+  episode sky, masked midtextures, world sprites/Spectre fuzz, settled PSprite
+  weapon/flash and explicit picture translation). No M5 loop, runtime
+  sprite/PSprite animation, gameplay, HUD, audio, fullscreen, Doom II or new
+  WAD formats; M5 remains untouched.
+- Signed-angle: original `R_ScaleFromGlobalAngle` assigns
+  `ANG90 + (visangle-viewangle)` and `ANG90 + (visangle-rw_normalangle)` to
+  signed `int` and indexes `finesine[angle >> ANGLETOFINESHIFT]`; a raw low32
+  value `>= $80000000` yields a negative signed index, an out-of-table read in
+  unmodified C. DoomPB keeps the explicit checked rejection in
+  `WallSignedSineIndexChecked`/`WallScaleFromGlobalAngleChecked`, distinguishes
+  anglea vs angleb diagnostics and leaves caller outputs unchanged; no masking,
+  clamping or absolute-sine relaxation was added.
+- Reproduction tuples (owner IWAD read-only; identical results reproduced on
+  an isolated accepted M4-06 HEAD snapshot compiled from `git archive HEAD`):
+  both cameras pass BSP leaf/sector verification (`WallPlayerSubsectorChecked`)
+  and the room-height gate, are on the front side of every leaf SEG, and fail
+  only the >=8 map-unit clearance policy as sub-unit grazing points beside
+  two-sided portals. They fail transactionally (`Ready=0`, all 64,000 target
+  bytes unchanged) with the raw angle and angleb named.
+  - Case 1: E1M1 heading `$0`, fixed `(113246208,-203421696,-983040)`, map
+    `(1728,-3103.96875)`, leaf 8 sector 1, floor -56/ceiling 216/height 272,
+    `floor+41` viewZ -983040; span 1 kind=PASS `x1=160,x2=319`, seg 23 linedef
+    161 segSide 1 frontSector 1/backSector 0, flags `$1C`
+    (`ML_TWOSIDED`+`ML_DONTPEGTOP`+`ML_DONTPEGBOTTOM`, two-sided portal), v1=134
+    `(1896,-3104)` v2=133 `(1672,-3104)`, raw seg angle 32768 ->
+    segBam `$80000000`, normal `$C0000000`, reference v1 `$0`; angular offset
+    mag `$40000000` clamped ANG90, distAngle `$0`, sine index 0 value 25,
+    hyp 11010216 (`$A800A8`), wallDistance 4200 (`$1068`); point front of all 6
+    leaf segs, min clearance 0.0312500000 map units to seg 23. Offending
+    FirstX=160: xtoview `$0`, vis `$0`, anglea `$40000000`, angleb `$80000000`
+    -> signed low32 -2147483648, arithmetic `>>19` index -4096. LastX=319 is
+    safe (vis `$E0200000`, angleb `$60200000`, index 3076).
+  - Case 2: E1M1 heading `$60000000`, fixed `(100795385,-218234766,-2555904)`,
+    map `(1538.01551819,-3329.99826050)`, leaf 0 sector 0, floor -80/ceiling
+    216/height 296, `floor+41` viewZ -2555904; span 1 kind=PASS `x1=0,x2=288`,
+    seg 7 linedef 167 segSide 0 frontSector 0/backSector 1, flags `$1C`
+    (two-sided portal), v1=139 `(1544,-3384)` v2=132 `(1520,-3168)`, raw seg
+    angle 17538 -> segBam `$44820000`, normal `$84820000`, reference v1
+    `$C47A5EC8`; mag `$3FF85EC8`, offset clamped `$3FF85EC8`, distAngle
+    `$7A138`, sine index 0 value 25, hyp 3560627 (`$3654B3`), wallDistance 1358
+    (`$54E`); point front of all 8 leaf segs, min clearance 0.0156153710 map
+    units to seg 7. Offending LastX=288: xtoview `$E4800000`, vis `$44800000`,
+    anglea `$24800000`, angleb `$FFFE0000` -> signed low32 -131072, index -1.
+    FirstX=0 is safe (angleb `$3B860000`, index 1904).
+  - Cause distinction: sub-unit clearance beside a two-sided portal plus
+    fixed/BAM endpoint quantization places the endpoint ray's angleb on the
+    signed-negative boundary (exactly `$80000000` or 1/4096-turn below 180
+    degrees); original C would reference `finesine[-4096]` / `finesine[-1]`
+    (undefined memory access), while the guarded port rejects before lookup.
+    This is not proven solely from proximity: the exact totals above and the
+    unchanged M4-06 baseline rejection establish the domain classification.
+    Earlier bounded search found 3 grazing failures across tested positions; no
+    masking, clamping or guard weakening was applied.
+- Interior selection/sweep: `CameraSweepSelectMap` visits at most 64 leaves and
+  64 lattice points per leaf (grid 16, max 4096 budget), requires BSP leaf
+  verification, strictly front of every leaf SEG, >=8 map-unit clearance, >=56
+  room height, checked `floor+41` fixed view Z, and prefers distinct
+  sector/leaf/position. 36 maps selected 72 positions (every map obtained two
+  slots; totals `budget_used=3967`, `valid_candidates=3170`,
+  `rejected_tiny=65`, `rejected_not_leaf=518`, `rejected_not_interior=156`,
+  `rejected_room=57`, `rejected_clearance=66`, `rejected_start=0`). 72x8
+  headings (0..`$E0000000`) at explicit t=8 with sky+masked+sprites+pistol
+  PSprite gave 576/576 successful renders, 576 byte-identical repeats, 747
+  producer-verified overlaps across 3 scenarios (provenance enabled on all 576
+  due to visible closed-door spans; 256,000-byte wall producer sidecar,
+  bounded lazy 1,318,912-byte owner board), max spans/visplanes/drawsegs/masked
+  cells 236/102/236/331, max allocations 218, max `SpriteWorkBytes` 172,792.
+  Selection is performed entirely before rendering: each map's selection row is
+  written to `m4_camera_sweep_selection.csv` before the heading loop, missing
+  slots skip rendering rather than substituting camera data, and MRR02 plus
+  MR4-07..12 verify identical selection tuples before/after failed and
+  successful renders. The sweep is separate from the four legacy sweeps;
+  combined 2016 successful configurations.
+- Memory accounting scope (do not treat partial counters as total renderer
+  memory): the 256,000-byte wall producer sidecar is `64,000 pixels * 4` bytes
+  allocated per `PlaneRenderFrame`, published as `Result\ProvenanceBytes` with
+  `ProvenanceAllocations=1`; the 1,318,912-byte owner board is the lazy
+  `1024 visplanes * 322 padded columns * 4` bytes in `PlaneFrame\OwnerBytes`.
+  The sweep's 172,792 is only the maximum per-scenario `Result\SpriteWorkBytes`
+  (E4M3 pos0 h6), defined in source as THINGS work bytes + visible-set
+  `TotalBytes` + sprite PATCH cache peak bytes; it excludes `PSpriteWorkBytes`,
+  masked cache, drawsegs, plane tables/boards/owner board, overlays, provenance
+  and process heap. Benchmark `WorkBytes` adds `SpriteWorkBytes` +
+  `PSpriteWorkBytes` + `MaskedCachePeakBytes` + `SpriteCachePeakBytes` (about
+  269,754 synthetic; 295,986-386,625 owner) but is still a partial component
+  sum. Caller-owned `PlaneOverlapTrace` capacity 4096 allocates
+  `4096*48=196,608` record bytes per `Begin` plus the structure; test-only
+  `MaskedRenderProbe` allocates `MaskedRecords*SizeOf(MaskedProbeRecord)` and
+  `MaskedCells*SizeOf(MaskedProbeColumn)` and is released by
+  `MaskedRenderProbeRelease`; neither is part of `Result\WorkBytes`. No single
+  production field tracks peak simultaneous live bytes; cumulative
+  `Result\Allocations` and per-component peak counters are separate.
+  Configured caps include owner bytes 1,318,912, masked cache 134,217,728,
+  drawseg combined 134,217,728, sprite combined 134,217,728, renderer metadata
+  67,108,864, overlap trace hard cap 262,144 records, and frame-out max
+  67,108,864 bytes. Windows `GetProcessMemoryInfo` process-level evidence is
+  separate: private bytes plateau about 38.7-38.75 MB across 15x100 frames,
+  cleanup ~37.57 MB, peak private ~49.1 MB.
+- Provenance cleanup/negative coverage: success frees `wallProducersMemory`
+  and resets the plane frame/owner board; every failure path frees
+  `wallProducersMemory` and calls idempotent `PlaneFrameReset` (owner board
+  freed and `Owners/OwnerBytes/ProvenanceEnabled` cleared); MR4-18/19 verify
+  reset twice and owner bytes zero. Negative tests cover unrelated same-type
+  producer rejection (MR4-15/MRI02), merged visplane distinct per-column band
+  ownership (MR4-17), split plane fragment ordinal overwrite and per-column
+  retention (MR4-18), and per-emitted-fragment producer span identity rather
+  than SEG id alone (MR4-18/MRR01 trace `WallSpanIndex == PlaneBandSpan`).
+- Closed-door provenance: the M4-03a type-only allowance was replaced with
+  producer identity. Each painted wall pixel records its chronological
+  `WallSpan` index+1 in the 64,000-entry wall-producer sidecar; each plane band
+  column records the pre-tier marking span index+1 in the lazily allocated
+  owner board (`1024*322*4 = 1,318,912` bytes). A closed-door upper/floor
+  (`ClosedTop` + floor) or lower/ceiling (`ClosedBottom` + ceiling) overlap is
+  accepted only when both nonnegative producer ids match; ordinary wall, wrong
+  tier, missing provenance or different producer fail closed with
+  target/coverage/counters untouched. The diagnostic `PlaneOverlapTrace` is
+  caller-owned, bounded (default test capacity 4096, hard cap 100,000), records
+  x/y/span/plane/code/band and is checked against final wall plans. D1-D4
+  legacy hashes are preserved: E3M2 h0 `466B9729EBBE2C09` (0 overlaps), E4M3 h0
+  `D9C25DFF377662C1` (3), E4M3 `$20000000` `D5784B5BFA12FD46` (4), E4M8
+  `$60000000` `B13C89D757E4552B` (1); every accepted record has wall span ==
+  band owner span and the matching tier code. E4M7 continues to accept trailing
+  `-`/unmaintained sidedef padding for 8 headings.
+- Bounded out-of-post diagnostics: masked and world-sprite sampling keep the
+  safe payload clamp (`min(row128,length-1)`) but now record up to 16 inline
+  bounded samples per tally (no heap allocation) with x/y, material/vertex ids,
+  row128/sample, frac, scale, COLORMAP indices, source/mapped byte and thing
+  ordinal for sprites. Known E1M6 default 40 masked samples (h0 0) and E3M6
+  `$40000000` 2 world-sprite samples retain exact counts with
+  `ClampedRows`/`OutOfPostSamples` separate. The 16-record inline cap does not
+  truncate the count: `OutOfPostSamples` increments for every clamp (E1M6
+  default total 40, inline records 16), while MRR03 independently replays every
+  masked column in a `MaskedRenderProbe` snapshot (all records/columns, capacity
+  from the drawseg frame) with the accepted M4-03a raw PATCH post math and
+  matches the total 40; MRR03 checks the retained 0..15 records and final
+  pixels, accepted M4-03a RR05b performs the same full probe clamp count for
+  heading `$40000000`, and accepted M4-03a DI04 independently replays raw
+  direct columns at E1M6 heading 0. E1M6 default clamped rows are: y=120, post2 topDelta55 len9
+  scale40960 iscale104857 texmid1507328 dcMid -2097152 frac -12 row128127
+  payload index 8, source/mapped byte 2, mapIdx0/light14 (first 16 at x=229..239,
+  249,267..270; total across all columns 40). E3M6 `$40000000` raw samples:
+  patchWad 1784 `TRE1A0` 51x70, thingOrdinal 134, rot1/flip0/frame0,
+  scale54615, xiscale=dcIscale=78640, texMid24, dcMid -786408,
+  rowFrac -8, sourceFrac -1, row128127. Sample 0 x165/y110 col15 post0
+  topDelta12 len3 cacheDataOff67 raw PATCH payload offset 373, bounded payload
+  index2, srcByte6, COLORMAP[6][6]=6, expected=actual pixel 6. Sample 1
+  x184/y110 col38 post0 topDelta12 len13 cacheDataOff1218 raw PATCH payload
+  offset 1707, bounded payload index12, srcByte5, COLORMAP[6][5]=6,
+  expected=actual pixel 6. The new interior sweep produced 3
+  masked samples (E4M3 pos1 h0 x152 y42, h2 x288 y109, h6 x27 y115) and 8
+  world-sprite samples (E1M8 pos0 h4 six, E1M9 pos1 h7 two), PSprite 0;
+  ClampedRows remain 0. An independent raw-PATCH/COLORMAP audit parsed the
+  lump/post streams and rebuilt initial row frac/row128/clamp/source/mapped
+  byte and final pixel for all 11 samples with 0 failures (ignored build-only
+  evidence). No out-of-payload read occurs.
+- Fuzz/animation: 50-entry vertical-neighbour fuzz order, rows 1..198,
+  COLORMAP[6], world phase 0 per static frame, and PSprite continuation from
+  world fuzz count remain unchanged (E1M5 `$20000000`: 11 world writes, PSprite
+  2037 writes phase 11->48; independent ordered replay verified the first 256
+  PSprite writes with actual prior-frame neighbours). M4-06 animation semantics
+  and fixtures remain unchanged; explicit t0 differs from identity; ANI02
+  masked ceiling formula and separate effective-height DONTPEGBOTTOM delta
+  -2097152 are covered by MR4-29.
+- Headless `--frame-out <path>`: opt-in with any of the seven map renderer modes
+  (`--show-walls`, `--show-textured-walls`, `--show-planes`, `--show-sky`,
+  `--show-masked`, `--show-sprites`, `--show-weapon`), preserves
+  `--weapon`/`--weapon-flash`/`--leveltime` eligibility, rejects metadata-only
+  commands, `--show-title`, duplicates, empty/missing path and mode conflicts
+  with exit 2. Destination is validated before rendering; on Windows the file
+  is created directly with `CreateFileW(CREATE_NEW)` (no check-then-truncate
+  race on the tested platform), writes exactly 64,000 raw row-major
+  palette-index bytes with no header/palette/RGB/console text, prints the
+  indexed FNV-1a64, never overwrites any existing file/directory/alias, never
+  creates parent directories, and removes only its own file on partial write
+  failure. It exits without opening a GUI. Non-Windows builds fail closed in
+  both destination validation and writing with a clear diagnostic and never
+  create/touch a file, because the portable PB file API lacks verified
+  exclusive-create semantics and a check-then-create gate could race and
+  overwrite; no Linux atomic/no-overwrite guarantee is claimed until native
+  Linux exclusive-create verification. On Windows all seven modes were
+  additionally verified on the final binary (exact 64,000 bytes and FNV match,
+  path with spaces, existing-file/directory preservation, missing-parent/
+  file-parent/unwritable-directory rejection, invalid render/option no-output,
+  duplicate/missing/conflict options); OS-level partial-write fault injection
+  was not triggered, but the Windows failure branches delete only the file
+  created by this invocation.
+- Presentation / absolute RGB: no change to `src/Graphics/Video.pbi` was
+  needed. A real Windows GUI harness (ignored build helper) opened production
+  `VideoShowFramebuffer` at 960x600 client and captured with both
+  `PrintWindow(PW_CLIENTONLY)` and `BitBlt` client DC; expected RGB was
+  computed independently in Python from the raw 64,000-byte indexed frame and
+  raw `PLAYPAL` palette0 with exact 3x replication, never through production
+  conversion. Seven cases (canonical asymmetric synthetic frame, E1M1 default
+  weapon, E4M1 sky/weapon, E1M6 masked/sprite/weapon, E3M6 t=0, E3M6 t=8, E4M1
+  pistol+flash) all matched with 0/576,000 RGB mismatches, 0 PrintWindow-vs-
+  BitBlt pixel disagreements, 576,000 nonzero pixels, client 960x600,
+  window/system DPI 96, awareness enum 0 (unaware), monitor scale 150%, PB
+  image probe 960x600 format=32832 pitch=3840 reversedY=1 bytesPerPixel=4;
+  closed via WM_CLOSE with exit 0. Expected RGB FNV hashes were
+  `73208C78623E5DD0`, `672CD56200AF0B67`, `68646E0D8A405CC4`,
+  `F8CD601D1F63D4C7`, `A98B18FBDEDC20E5`, `B8A8DCE9F4416CAD`,
+  `C526C5E34264A4D5`. This resolves the earlier M3-05 GUI capture anomaly as a
+  capture-path issue; indexed renderer bytes were unchanged.
+- Lifetime/rollback: fixed a real success-path leak in `PlaneRenderFrame`
+  where `spriteResult` was not reset when world sprites started
+  (`SpriteRenderResultReset(@spriteResult)` added beside PSprite cleanup); a
+  Windows private-bytes probe on the synthetic animation-support Variant 0
+  scene (explicit t=8 full pipeline with sky+masked+sprites+PSprite, 20 warmups
+  + 15x100 warm frames) now plateaus at ~38.75 MB private bytes during batches
+  and drops to ~37.57 MB after cleanup (previous build grew ~730 KB/100
+  frames), with 0 failed frames, 66 result allocations and 266,014 logical
+  work bytes. MRI03 runs 100 alternating synthetic frames (identity/t0/t8/
+  weapon/flash, Variant 2 with diagnostic flash patch) and 25 injected failures
+  interleaved with recovery using the nonuniform pattern plus captured 64,000
+  byte state checks; MRR05 runs 100 alternating owner frames over 4 maps/time/
+  flash states and 9 failure injections against both a valid previous ready
+  target and the nonuniform sentinel, with deterministic recovery. Forced
+  stages 1..2 masked, 1..5 sprite, 6..9 PSprite (11 stages) and invalid
+  animation snapshots preserve all 64,000 target bytes, publish no partial
+  result, recover byte-identically, and caller trace/probe reset is idempotent.
+  Different-data WAD A->B->A with same numeric IDs is exercised by the accepted
+  M4 suites (e.g. ANI03, DI03, SI03, SPI04, PIW04, RI03, MR30); MRI03 reopens
+  synthetic Variant 2 twice and MRR05 checkpoints the same owner IWAD
+  close/reopen hash (only one legal owner IWAD supplied, so no owner A/B data
+  swap was performed).
+- Benchmark: native PB `BEN4-01` uses Windows QueryPerformanceCounter (verified
+  10 MHz / 1 us), synthetic cold (2+11), warm (20+100) and separate 3x
+  conversion (20+100), plus optional owner E1M1/E1M6/E3M6/E4M1 (3+20 each).
+  Post-bump observed synthetic cold min/median/p95/mean
+  15279/15685/16105/15678 us, warm 12908/13185/13716/13233 us, convert3x
+  4113/4170/4231/4173 us; owner E1M1/E1M6/E3M6/E4M1 medians
+  15041/15499/16384/15669 us (an earlier pre-bump run gave similar 15055/13110/
+  4317 us and 14948/15416/16887/15418 us; host AMD64 Family 23 Model 113,
+  Windows x64, PB 6.41); allocations 66 synthetic / 51..73 owner, work bytes
+  ~269,754 synthetic / 295,986..386,625 owner. These are static render-only
+  timings, not gameplay FPS or 35 Hz logic.
+- Tests: MR4-01..MR4-40 (40 cases/504 assertions), MRI01..MRI04 synthetic
+  integration (4/125), MRR01..MRR06 optional owner (6/245, no-arg NOT RUN 0/0
+  exit 0), new 576-configuration interior sweep (36 harness cases/665
+  assertions, optional owner no-arg NOT RUN exit 0), BEN4-01 (synthetic 1/14;
+  owner 1/24). Script wiring added to both PowerShell and Bash build/test
+  selectors and verified with Git Bash `-n` syntax checks (Git Bash is not
+  Linux execution). Old four sweeps remain 288+288+288+576=1440 successful
+  configurations; total 2016.
+- Conditional reference/Linux: an isolated test-only original-C arithmetic
+  harness compiled pinned `r_main.c`/`m_fixed.c`/`tables.c` with MinGW32 gcc
+  13.2.0 using an ignored `values.h` shim and link stubs;
+  `R_ScaleFromGlobalAngle` valid tuple produced `C_SCALE_VALID=113514
+  HEX=0001BB6A`, matching the PB probe `PB_SCALE_VALID=113514 HEX=1BB6A`;
+  FixedMul/FixedDiv probes matched (393216, saturation 2147483647, ordinary
+  3276800). Full same-camera original-C owner frames remain **REFERENCE
+  UNAVAILABLE** (`i_video.c` fails at `sys/ipc.h`; no X11/historical Linux
+  ABI), so all owner frame hashes remain observed **NOT LOCKED**. Linux x64
+  native runtime is **NOT RUN**: only the WSL docker-desktop host is present,
+  no `pbcompiler` in PATH/containers, no packages or compiler downloads were
+  performed.
+- Documentation lookup: Context7 **USED** (library id `/websites/purebasic`;
+  no 6.41-specific entry indexed, current docs served) for 2D drawing buffer
+  APIs `CreateImage`, `ImageOutput`, `StartDrawing`, `DrawingBufferPixelFormat`,
+  `DrawingBufferPitch`, `DrawingBuffer`, `Point`; uncertain behavior was
+  verified with disposable PB 6.41 compiler probes. No WAD or private data was
+  sent externally.
+
 ## Handling of game data
 
 No commercial IWAD/PWAD content, extracted graphics, sounds or music is stored in

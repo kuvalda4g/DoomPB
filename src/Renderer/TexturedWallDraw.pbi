@@ -137,7 +137,9 @@ Procedure.i WallTextureDrawColumn(*FrameBuffer.FrameBuffer,
                                   *PixelCount.Long, *Samples.Long,
                                   *Uncovered.Long, *ShortFallbacks.Long,
                                    *Coverage.Byte = 0,
-                                   CoverageValue.l = #WALLDRAW_CoverageWall)
+                                   CoverageValue.l = #WALLDRAW_CoverageWall,
+                                   *Producer.Long = 0,
+                                   ProducerValue.l = -1)
   Protected wrapped.l = 0
   Protected frac.l = 0
   Protected row.l
@@ -239,6 +241,14 @@ Procedure.i WallTextureDrawColumn(*FrameBuffer.FrameBuffer,
     If *Coverage <> 0
       PokeA(*Coverage + planeOffset, CoverageValue)
     EndIf
+    If *Producer <> 0 And (CoverageValue = #WALLDRAW_CoverageClosedTop Or
+                            CoverageValue = #WALLDRAW_CoverageClosedBottom)
+      If ProducerValue < 0
+        TexturedWallDrawSetError("Textured wall column closed-door producer span is missing.")
+        ProcedureReturn #WALLTEXDRAW_RangeError
+      EndIf
+      PokeL(*Producer + planeOffset * SizeOf(Long), ProducerValue + 1)
+    EndIf
     localSamples + 1
     If opaque = 0
       localUncovered + 1
@@ -286,7 +296,9 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
                                  *Tally.WallTextureDrawTally,
                                   *Coverage.Byte = 0,
                                   *DrawSegs.DrawSegFrame = 0,
-                                  DrawSegIndex.l = -1)
+                                  DrawSegIndex.l = -1,
+                                  *Producer.Long = 0,
+                                  ProducerSpan.l = -1)
   Protected firstX.l
   Protected lastX.l
   Protected column.l
@@ -540,7 +552,8 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
                                                *TexturePlan\TopTextureMid, iScale,
                                                *TexturePlan\LightNum, scaleIndex,
                                                @pixelCount, @samples, @uncovered,
-                                               @fallbacks, *Coverage, topCoverage)
+                                               @fallbacks, *Coverage, topCoverage,
+                                               *Producer, ProducerSpan)
           If rangeOutcome = #WALLTEXDRAW_RangeError
             ProcedureReturn #False
           ElseIf rangeOutcome = #WALLTEXDRAW_RangeOutOfFrame
@@ -585,7 +598,8 @@ Procedure.i TexturedWallDrawSpan(*FrameBuffer.FrameBuffer,
                                                *TexturePlan\BottomTextureMid, iScale,
                                                *TexturePlan\LightNum, scaleIndex,
                                                @pixelCount, @samples, @uncovered,
-                                               @fallbacks, *Coverage, bottomCoverage)
+                                               @fallbacks, *Coverage, bottomCoverage,
+                                               *Producer, ProducerSpan)
           If rangeOutcome = #WALLTEXDRAW_RangeError
             ProcedureReturn #False
           ElseIf rangeOutcome = #WALLTEXDRAW_RangeOutOfFrame

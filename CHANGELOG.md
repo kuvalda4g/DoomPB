@@ -3,6 +3,110 @@
 All notable changes to DoomPB are recorded here. The project is licensed under
 GPL-2.0-only; commercial Doom game data is never included.
 
+## [0.4.0] - prepared Windows x64 static renderer preview (owner commit/tag pending)
+
+Prepared static 320x200 indexed software renderer preview. This entry summarizes
+the M4-01 + M4-02 + M4-03 + M4-03a + M4-04 + M4-05 + M4-06 slices and the M4-07
+integration/correctness audit/release work now present in the working tree. It
+is not a published release, not a playable game, not a runtime 35 Hz loop, and
+not Linux-verified; M5 remains untouched. No commit, tag, staging or push was
+performed by the implementation agent.
+
+### Added
+
+- M4-01..M4-06 static renderer layers: online visplane/real-flat floors and
+  ceilings with `zlight`; episode sky; deferred masked midtextures with owned
+  drawsegs; static Ultra-Violence world sprites/Spectre fuzz/masked
+  interleaving; settled ready-state pistol/flash PSprites; deterministic static
+  picture animation (`--leveltime`, 22-row `animdefs[]`). See the detailed
+  Unreleased M4-06..M4-01 sections below for full feature and fixture history.
+- M4-07 `--frame-out <path>` headless raw indexed control-frame capture for all
+  seven map renderer modes: exactly 64,000 row-major palette-index bytes, no
+  header/palette/RGB/banner, exclusive Windows `CreateFileW(CREATE_NEW)`
+  no-overwrite adapter in `src/Platform/FrameOutput.pbi`, validation before
+  render, no automatic parent creation, partial-file cleanup, no GUI opened.
+- M4-07 closed-door producer provenance: 64,000-entry wall-producer sidecar and
+  lazily allocated `1024*322` plane-band owner board; accepted upper/floor and
+  lower/ceiling closed-door overlaps require matching producing span and tier
+  code. Ordinary/wrong-tier/missing/different-producer overlaps fail closed.
+  Caller-owned bounded `PlaneOverlapTrace` diagnostics.
+- M4-07 bounded inline out-of-post diagnostic records for masked middles and
+  world sprites (capacity 16, no heap allocation) plus independent raw-PATCH
+  audit evidence.
+- M4-07 permanent deterministic interior camera sweep
+  (`tests/integration/m4_camera_sweep_iwad_tests.pb`,
+  `camera_sweep_support.pbi`): 36 maps x 2 BSP-interior positions x 8 headings
+  at explicit t=8 = 576/576 configurations, 72 selected positions, 747
+  producer-verified overlaps across 3 scenarios. Selection runs before
+  rendering; max `SpriteWorkBytes` 172,792 is a partial work counter, not total
+  memory.
+- M4-07 test suites: MR4-01..MR4-40 unit
+  (`tests/unit/renderer_release_tests.pb`), MRI01..MRI04 synthetic integration
+  (`tests/integration/m4_release_tests.pb`), MRR01..MRR06 optional owner replay
+  (`tests/integration/m4_release_iwad_tests.pb`) and BEN4-01 full renderer
+  benchmark (`tests/integration/m4_release_benchmark.pb`).
+- Build/test selectors in PowerShell and Bash: `-ReleaseTest`,
+  `-ReleaseIntegrationTest`, `-ReleaseIwadTest`, `-CameraSweepIwadTest`,
+  `-ReleaseBenchmark` and matching `--release-*`/`--camera-sweep-iwad-test`
+  options.
+- `docs/releases/v0.4.0.md` prepared release evidence and commands.
+
+### Fixed
+
+- Replaced the M4-03a type-only closed-door plane-overwrite allowance with
+  enforced same-producer/same-tier provenance; preserved D1-D4 historical
+  hashes `466B9729EBBE2C09`, `D9C25DFF377662C1`, `D5784B5BFA12FD46`,
+  `B13C89D757E4552B` with 0/3/4/1 verified overlaps and E4M7 padding behavior.
+- Fixed a confirmed success-path memory leak in `PlaneRenderFrame`: world
+  sprite result state is now reset with `SpriteRenderResultReset` after
+  successful frames. Windows private-bytes probe plateaus ~38.75 MB during
+  repeat batches and drops to ~37.57 MB after cleanup (0 failed frames).
+- Resolved the M3-05 GUI capture anomaly with a real Windows absolute RGB
+  comparison: seven cases (synthetic, E1M1, E4M1, E1M6, E3M6 t0/t8, E4M1
+  pistol+flash) matched the independently computed 960x600 RGB with 0/576,000
+  mismatches and 0 PrintWindow-vs-BitBlt disagreements. No `Video.pbi` change
+  was needed; indexed renderer output was unchanged.
+- Confirmed signed-angle `$80000000+` grazing rejections as a checked
+  out-of-domain guard, not a selected-camera failure: two exact repro tuples
+  documented; all 576 selected interior configurations render successfully.
+
+### Testing
+
+- MR4-01..MR4-40: 40 cases / 504 assertions / 0 failures.
+  MRI01..MRI04: 4 / 125 / 0. MRR01..MRR06 owner: 6 / 245 / 0 (no-arg NOT RUN
+  0/0 exit 0). Interior sweep: 36 harness cases / 665 assertions, 576/576
+  configurations, 576 repeat-identical, 747 overlaps, independent raw audit of
+  3 masked + 8 sprite new out-of-post samples with 0 failures. BEN4-01:
+  synthetic 1/14/0 and owner 1/24/0; observed synthetic warm median ~13.1 ms
+  and owner medians ~14.9-16.9 ms on the host (render-only, not gameplay FPS).
+- Legacy four sweeps unchanged: 288 + 288 + 288 + 576 = 1440 configurations;
+  with the new 576-configuration interior sweep total 2016.
+- Executable aggregate: 1,167 cases / 8,992 assertions / 0 failures without an
+  IWAD; 1,387 / 18,597 / 0 with the owner IWAD (known size 12,408,292, MD5
+  `c4fe9fd920207691a9f493668e0a2083`, read-only). Script regression:
+  423/423 checks without an IWAD and 582/582 with it, both exit 0.
+- `--frame-out` contract tested for all seven renderer modes, exact 64,000
+  bytes and independent FNV equality, spaces in path, existing-file/directory
+  preservation, invalid render/option combinations, missing/file-parent and
+  real unwritable-directory rejection with no output; partial-write OS fault
+  not injected. Non-Windows builds fail closed without creating output (no
+  Linux atomic/no-overwrite guarantee). CLI `--version` reports `DoomPB 0.4.0`.
+- Documentation lookup: Context7 USED (`/websites/purebasic`, current docs
+  served because 6.41 is not separately indexed) for drawing-buffer/readback
+  APIs; verified with PB 6.41 compiler probes.
+- Conditional limits retained honestly: Linux x64 native runtime NOT RUN;
+  original-C full same-camera owner frames REFERENCE UNAVAILABLE (isolated
+  r_main/m_fixed/tables probes matched `113514` scale, FixedMul/FixedDiv
+  values), owner hashes NOT LOCKED; real animated masked/ceiling and
+  per-material owner outside-mask proof accepted NOT RUN (synthetic coverage).
+
+### Deferred
+
+- M5 game loop (35 Hz), input, movement/physics, collision, doors/lifts,
+  switches, dynamic lights, AI/weapons in gameplay, HUD, audio, saves/demos,
+  runtime sprite/PSprite animation, fullscreen, multiplayer, Doom II and new
+  WAD formats remain out of scope.
+
 ## [Unreleased] - M4-06 texture and flat animation
 
 M4-06 adds deterministic static picture translation, the global animation part of

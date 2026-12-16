@@ -470,6 +470,7 @@ Structure URunSummary
   FrameAllocations.l
   CoverageAllocations.l
   MetadataAllocations.l
+  ProvenanceAllocations.l
   Allocations.l
   Hash.q
   ManualHash.q
@@ -747,6 +748,7 @@ Procedure.i URunScene(FileName.s, SceneMode.i, *Summary.URunSummary,
   *Summary\FrameAllocations = frameAlloc
   *Summary\CoverageAllocations = coverageAlloc
   *Summary\MetadataAllocations = metadataAlloc
+  *Summary\ProvenanceAllocations = result\ProvenanceAllocations
   *Summary\Allocations = allocations
   *Summary\Hash = hash
   *Summary\ManualHash = manual
@@ -3340,7 +3342,7 @@ Procedure TestPL59()
                   summary\FrameAllocations + summary\CoverageAllocations +
                   summary\PlaneFrameAllocations + summary\TimelineAllocations +
                   summary\VisibilityAllocations + summary\TextureCacheAllocations +
-                  summary\FlatCacheAllocations
+                  summary\FlatCacheAllocations + summary\ProvenanceAllocations
   Check(Bool(allocationSum = summary\Allocations),
         "PL59 published total equals all phase-owned allocation counters")
   Check(Bool(summary\Allocations > 0 And summary\TextureCacheAllocations > 0 And

@@ -83,6 +83,7 @@ XIncludeFile "PlaneMapping.pbi"
 #PLANE_MaxVisplanes = 1024
 #PLANE_PaddedColumns = #PLANE_VIEWWIDTH + 2
 #PLANE_MaxBoardBytes = #PLANE_MaxVisplanes * #PLANE_PaddedColumns * 2 * 4
+#PLANE_MaxOwnerBytes = #PLANE_MaxVisplanes * #PLANE_PaddedColumns * 4
 #PLANE_MaxRecordBytes = 65536
 #PLANE_SkyFlatName = "F_SKY1"
 ; Logical vertical-clip domain. Source stores clip rows in signed short arrays,
@@ -148,8 +149,10 @@ Structure PlaneFrame
   Capacity.l
   RecordBytes.q
   BoardBytes.q
+  OwnerBytes.q
   *Records.PlaneRecord
   *Boards.Long
+  *Owners.Long
   *Tables.Byte
   *YSlope.Long
   *DistScale.Long
@@ -175,6 +178,7 @@ Structure PlaneFrame
   ClipMinValue.l
   ClipMaxValue.l
   ClipValueCount.l
+  ProvenanceEnabled.l
   Allocations.l
 EndStructure
 
@@ -268,6 +272,20 @@ Procedure.i PlaneFrameReset(*Frame.PlaneFrame)
         PlanesSetError("Plane frame owned metadata is inconsistent with its capacity.")
         ProcedureReturn #False
       EndIf
+      If *Frame\ProvenanceEnabled <> 0 And *Frame\ProvenanceEnabled <> 1
+        PlanesSetError("Plane frame provenance flag is not 0/1.")
+        ProcedureReturn #False
+      EndIf
+      If *Frame\ProvenanceEnabled = 1
+        If *Frame\Owners = 0 Or
+           *Frame\OwnerBytes <> Int(*Frame\Capacity) * Int(#PLANE_PaddedColumns) * Int(SizeOf(Long))
+          PlanesSetError("Plane frame provenance owner board is missing or inconsistent.")
+          ProcedureReturn #False
+        EndIf
+      ElseIf *Frame\Owners <> 0 Or *Frame\OwnerBytes <> 0
+        PlanesSetError("Plane frame has unexplained provenance owners without the flag.")
+        ProcedureReturn #False
+      EndIf
       If *Frame\Tables <> 0 And
          (*Frame\YSlope <> *Frame\Tables + #PLANE_Table_YSlopeOffset Or
           *Frame\DistScale <> *Frame\Tables + #PLANE_Table_DistScaleOffset Or
@@ -282,13 +300,17 @@ Procedure.i PlaneFrameReset(*Frame.PlaneFrame)
       EndIf
       FreeMemory(*Frame\Records)
       FreeMemory(*Frame\Boards)
+      If *Frame\Owners <> 0
+        FreeMemory(*Frame\Owners)
+      EndIf
       If *Frame\Tables <> 0
         FreeMemory(*Frame\Tables)
       EndIf
     ElseIf *Frame\YSlope <> 0 Or *Frame\DistScale <> 0 Or *Frame\XToViewAngle <> 0 Or
            *Frame\CachedHeight <> 0 Or *Frame\CachedDistance <> 0 Or
-           *Frame\CachedXStep <> 0 Or *Frame\CachedYStep <> 0 Or *Frame\SpanStart <> 0
-      PlanesSetError("Plane frame has unexplained table pointers without owned records.")
+           *Frame\CachedXStep <> 0 Or *Frame\CachedYStep <> 0 Or *Frame\SpanStart <> 0 Or
+           *Frame\Owners <> 0 Or *Frame\OwnerBytes <> 0 Or *Frame\ProvenanceEnabled <> 0
+      PlanesSetError("Plane frame has unexplained table/owner pointers without owned records.")
       ProcedureReturn #False
     EndIf
   ElseIf *Frame\Magic <> 0
@@ -297,7 +319,8 @@ Procedure.i PlaneFrameReset(*Frame.PlaneFrame)
   ElseIf *Frame\Records <> 0 Or *Frame\Boards <> 0 Or *Frame\Tables <> 0 Or
          *Frame\YSlope <> 0 Or *Frame\DistScale <> 0 Or *Frame\XToViewAngle <> 0 Or
          *Frame\CachedHeight <> 0 Or *Frame\CachedDistance <> 0 Or
-         *Frame\CachedXStep <> 0 Or *Frame\CachedYStep <> 0 Or *Frame\SpanStart <> 0
+         *Frame\CachedXStep <> 0 Or *Frame\CachedYStep <> 0 Or *Frame\SpanStart <> 0 Or
+         *Frame\Owners <> 0 Or *Frame\OwnerBytes <> 0 Or *Frame\ProvenanceEnabled <> 0
     PlanesSetError("Plane frame has owned pointers without a Magic value.")
     ProcedureReturn #False
   EndIf
@@ -342,12 +365,15 @@ EndProcedure
 ; creation-failure tests without silently enlarging unlimited storage.
 Procedure.i PlaneFrameBegin(*Frame.PlaneFrame, *Projection.Projection,
                             ViewX.l, ViewY.l, ViewAngleRaw.q, ViewZ.l,
-                            SkyFlatIndex.l = -1, MaxVisplanes.l = #PLANE_MaxVisplanes)
+                            SkyFlatIndex.l = -1, MaxVisplanes.l = #PLANE_MaxVisplanes,
+                            EnableProvenance.i = #False)
   Protected recordBytes.q
   Protected boardBytes.q
+  Protected ownerBytes.q
   Protected tableBytes.q
   Protected recordsMemory.i = 0
   Protected boardsMemory.i = 0
+  Protected ownersMemory.i = 0
   Protected tablesMemory.i = 0
   Protected planeIndex.i
   Protected columnOffset.i
@@ -409,9 +435,14 @@ Procedure.i PlaneFrameBegin(*Frame.PlaneFrame, *Projection.Projection,
     PlanesSetError("Plane frame begin: visplane cap is outside 1.." + Str(#PLANE_MaxVisplanes) + ": " + Str(MaxVisplanes) + ".")
     ProcedureReturn #False
   EndIf
+  If EnableProvenance <> 0 And EnableProvenance <> 1
+    PlanesSetError("Plane frame begin: provenance flag must be 0 or 1.")
+    ProcedureReturn #False
+  EndIf
 
   recordBytes = Int(MaxVisplanes) * Int(SizeOf(PlaneRecord))
   boardBytes = 2 * Int(MaxVisplanes) * Int(#PLANE_PaddedColumns) * Int(SizeOf(Long))
+  ownerBytes = Int(MaxVisplanes) * Int(#PLANE_PaddedColumns) * Int(SizeOf(Long))
   tableBytes = #PLANE_Table_TotalBytes
   If recordBytes <= 0 Or recordBytes > #PLANE_MaxRecordBytes Or
      boardBytes <= 0 Or boardBytes > #PLANE_MaxBoardBytes Or
@@ -421,16 +452,29 @@ Procedure.i PlaneFrameBegin(*Frame.PlaneFrame, *Projection.Projection,
     PlanesSetError("Plane frame byte budgets/layout arithmetic are invalid.")
     ProcedureReturn #False
   EndIf
+  If EnableProvenance <> 0 And
+     (ownerBytes <= 0 Or ownerBytes > #PLANE_MaxOwnerBytes Or
+      ownerBytes <> Int(MaxVisplanes) * Int(#PLANE_PaddedColumns) * Int(SizeOf(Long)))
+    PlanesSetError("Plane frame owner-board byte budgets/layout arithmetic are invalid.")
+    ProcedureReturn #False
+  EndIf
 
   recordsMemory = AllocateMemory(recordBytes)
   boardsMemory = AllocateMemory(boardBytes)
+  If EnableProvenance <> 0
+    ownersMemory = AllocateMemory(ownerBytes)
+  EndIf
   tablesMemory = AllocateMemory(tableBytes)
-  If recordsMemory = 0 Or boardsMemory = 0 Or tablesMemory = 0
+  If recordsMemory = 0 Or boardsMemory = 0 Or tablesMemory = 0 Or
+     (EnableProvenance <> 0 And ownersMemory = 0)
     If recordsMemory <> 0
       FreeMemory(recordsMemory)
     EndIf
     If boardsMemory <> 0
       FreeMemory(boardsMemory)
+    EndIf
+    If ownersMemory <> 0
+      FreeMemory(ownersMemory)
     EndIf
     If tablesMemory <> 0
       FreeMemory(tablesMemory)
@@ -440,6 +484,9 @@ Procedure.i PlaneFrameBegin(*Frame.PlaneFrame, *Projection.Projection,
   EndIf
   FillMemory(recordsMemory, Int(recordBytes), 0)
   FillMemory(boardsMemory, Int(boardBytes), 0)
+  If ownersMemory <> 0
+    FillMemory(ownersMemory, Int(ownerBytes), 0)
+  EndIf
   FillMemory(tablesMemory, Int(tableBytes), 0)
 
   *Frame\Magic = #PLANE_Magic
@@ -458,8 +505,15 @@ Procedure.i PlaneFrameBegin(*Frame.PlaneFrame, *Projection.Projection,
   *Frame\Capacity = MaxVisplanes
   *Frame\RecordBytes = recordBytes
   *Frame\BoardBytes = boardBytes
+  If EnableProvenance <> 0
+    *Frame\OwnerBytes = ownerBytes
+  Else
+    *Frame\OwnerBytes = 0
+  EndIf
   *Frame\Records = recordsMemory
   *Frame\Boards = boardsMemory
+  *Frame\Owners = ownersMemory
+  *Frame\ProvenanceEnabled = Bool(EnableProvenance <> 0)
   *Frame\Tables = tablesMemory
   *Frame\YSlope = tablesMemory + #PLANE_Table_YSlopeOffset
   *Frame\DistScale = tablesMemory + #PLANE_Table_DistScaleOffset
@@ -469,7 +523,7 @@ Procedure.i PlaneFrameBegin(*Frame.PlaneFrame, *Projection.Projection,
   *Frame\CachedXStep = tablesMemory + #PLANE_Table_CachedXStepOffset
   *Frame\CachedYStep = tablesMemory + #PLANE_Table_CachedYStepOffset
   *Frame\SpanStart = tablesMemory + #PLANE_Table_SpanStartOffset
-  *Frame\Allocations = 3
+  *Frame\Allocations = 3 + Bool(EnableProvenance <> 0)
 
   ; Every plane row band starts as source 0xFF top; padded bottom pads are 0.
   For planeIndex = 0 To MaxVisplanes - 1
@@ -521,6 +575,51 @@ Procedure.i PlaneFrameBegin(*Frame.PlaneFrame, *Projection.Projection,
   Next
 
   *Frame\Ready = 1
+  gPlanes_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+; Lazily enables the bounded per-plane-column producer-owner board. Used by the
+; online plane chronology only when a visible closed-door span with a painted
+; upper/lower tier is encountered, so frames/views without such a span pay no
+; provenance allocation. Idempotent; failure leaves the frame unchanged.
+Procedure.i PlaneFrameEnableProvenance(*Frame.PlaneFrame)
+  Protected ownerBytes.q
+  Protected ownersMemory.i
+
+  PlanesSetError("")
+  If PlaneFrameIsValid(*Frame) = #False
+    PlanesSetError("Plane provenance enable: frame is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If *Frame\ProvenanceEnabled <> 0
+    gPlanes_LastError = ""
+    ProcedureReturn #True
+  EndIf
+  If *Frame\Owners <> 0 Or *Frame\OwnerBytes <> 0
+    PlanesSetError("Plane provenance enable: unexplained owner storage exists.")
+    ProcedureReturn #False
+  EndIf
+  If *Frame\Capacity <= 0 Or *Frame\Capacity > #PLANE_MaxVisplanes
+    PlanesSetError("Plane provenance enable: capacity is outside the bounded domain.")
+    ProcedureReturn #False
+  EndIf
+  ownerBytes = Int(*Frame\Capacity) * Int(#PLANE_PaddedColumns) * Int(SizeOf(Long))
+  If ownerBytes <= 0 Or ownerBytes > #PLANE_MaxOwnerBytes Or
+     ownerBytes <> Int(*Frame\Capacity) * Int(#PLANE_PaddedColumns) * Int(SizeOf(Long))
+    PlanesSetError("Plane provenance enable: owner-board byte arithmetic is invalid.")
+    ProcedureReturn #False
+  EndIf
+  ownersMemory = AllocateMemory(ownerBytes)
+  If ownersMemory = 0
+    PlanesSetError("Out of memory while allocating the bounded plane provenance owner board.")
+    ProcedureReturn #False
+  EndIf
+  FillMemory(ownersMemory, Int(ownerBytes), 0)
+  *Frame\Owners = ownersMemory
+  *Frame\OwnerBytes = ownerBytes
+  *Frame\ProvenanceEnabled = 1
+  *Frame\Allocations + 1
   gPlanes_LastError = ""
   ProcedureReturn #True
 EndProcedure
@@ -625,6 +724,49 @@ Procedure.i PlaneColumnValue(*Frame.PlaneFrame, PlaneIndex.l, X.l, IsTop.i, *Val
     ProcedureReturn #False
   EndIf
   *Value\l = value
+  gPlanes_LastError = ""
+  ProcedureReturn #True
+EndProcedure
+
+; Returns the chronological producer span index recorded with the column's
+; guarded band (0..span chronological index), or -1 when the band has no
+; recorded owner (unmarked column or provenance disabled). Owner boards store
+; ProducerSpan+1 with 0 as the unset sentinel so no per-cell -1 fill is needed.
+Procedure.i PlaneBandOwnerGet(*Frame.PlaneFrame, PlaneIndex.l, X.l, *Owner.Long)
+  Protected columnIndex.l
+  Protected raw.l
+
+  PlanesSetError("")
+  If *Owner = 0
+    PlanesSetError("PlaneBandOwnerGet: output pointer is null.")
+    ProcedureReturn #False
+  EndIf
+  If PlaneFrameIsValid(*Frame) = #False
+    PlanesSetError("Plane band owner access: frame is not initialized.")
+    ProcedureReturn #False
+  EndIf
+  If PlaneIndex < 0 Or PlaneIndex >= *Frame\LastPlane Or PlaneIndex >= *Frame\Capacity Or
+     *Frame\Records = 0 Or *Frame\Boards = 0
+    PlanesSetError("Plane band owner access index is outside the created range: " + Str(PlaneIndex) + ".")
+    ProcedureReturn #False
+  EndIf
+  If X < 0 Or X > #PLANE_ViewWidth - 1
+    PlanesSetError("Plane band owner access x is outside 0..319: " + Str(X) + ".")
+    ProcedureReturn #False
+  EndIf
+  If *Frame\ProvenanceEnabled = 0 Or *Frame\Owners = 0
+    *Owner\l = -1
+    gPlanes_LastError = ""
+    ProcedureReturn #True
+  EndIf
+  columnIndex = X + 1
+  raw = PeekL(*Frame\Owners +
+              (Int(PlaneIndex) * Int(#PLANE_PaddedColumns) + columnIndex) * SizeOf(Long))
+  If raw <= 0
+    *Owner\l = -1
+  Else
+    *Owner\l = raw - 1
+  EndIf
   gPlanes_LastError = ""
   ProcedureReturn #True
 EndProcedure
@@ -991,7 +1133,7 @@ EndProcedure
 ;   store only top<=bottom; row values remain 0..199.
 Procedure.i PlaneMarkCeilingBand(*Frame.PlaneFrame, PlaneIndex.l, X.l,
                                  CeilingClip.l, FloorClip.l, YL.l,
-                                 *Stored.Long)
+                                 *Stored.Long, ProducerSpan.l = -1)
   Protected top.l
   Protected bottom.l
   Protected *record.PlaneRecord
@@ -1045,6 +1187,19 @@ Procedure.i PlaneMarkCeilingBand(*Frame.PlaneFrame, PlaneIndex.l, X.l,
     EndIf
     PokeL(*record\Top + (X + 1) * SizeOf(Long), top)
     PokeL(*record\Bottom + (X + 1) * SizeOf(Long), bottom)
+    If *Frame\ProvenanceEnabled <> 0
+      If ProducerSpan < 0 Or ProducerSpan > 999999
+        PlanesSetError("Plane ceiling mark producer span is invalid: " + Str(ProducerSpan) + ".")
+        ProcedureReturn #False
+      EndIf
+      If *Frame\Owners = 0
+        PlanesSetError("Plane ceiling mark provenance owner board is absent.")
+        ProcedureReturn #False
+      EndIf
+      PokeL(*Frame\Owners +
+            (Int(PlaneIndex) * Int(#PLANE_PaddedColumns) + X + 1) * SizeOf(Long),
+            ProducerSpan + 1)
+    EndIf
     *Frame\MarkCeilingBands + 1
     *Stored\l = 1
   EndIf
@@ -1057,7 +1212,7 @@ EndProcedure
 ;   store only top<=bottom; 0..199.
 Procedure.i PlaneMarkFloorBand(*Frame.PlaneFrame, PlaneIndex.l, X.l,
                                CeilingClip.l, FloorClip.l, YH.l,
-                               *Stored.Long)
+                               *Stored.Long, ProducerSpan.l = -1)
   Protected top.l
   Protected bottom.l
   Protected *record.PlaneRecord
@@ -1108,6 +1263,19 @@ Procedure.i PlaneMarkFloorBand(*Frame.PlaneFrame, PlaneIndex.l, X.l,
     EndIf
     PokeL(*record\Top + (X + 1) * SizeOf(Long), top)
     PokeL(*record\Bottom + (X + 1) * SizeOf(Long), bottom)
+    If *Frame\ProvenanceEnabled <> 0
+      If ProducerSpan < 0 Or ProducerSpan > 999999
+        PlanesSetError("Plane floor mark producer span is invalid: " + Str(ProducerSpan) + ".")
+        ProcedureReturn #False
+      EndIf
+      If *Frame\Owners = 0
+        PlanesSetError("Plane floor mark provenance owner board is absent.")
+        ProcedureReturn #False
+      EndIf
+      PokeL(*Frame\Owners +
+            (Int(PlaneIndex) * Int(#PLANE_PaddedColumns) + X + 1) * SizeOf(Long),
+            ProducerSpan + 1)
+    EndIf
     *Frame\MarkFloorBands + 1
     *Stored\l = 1
   EndIf

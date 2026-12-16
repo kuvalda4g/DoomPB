@@ -106,6 +106,43 @@ Structure SpriteDrawContext
   TopSet.b[320]
 EndStructure
 
+#SPRITEDRAW_OutOfPostCapacity = 16
+
+; Bounded inline diagnostic sample record; no heap allocation. Recorded only
+; when the safe payload clamp fires (rare).
+Structure SpriteOutOfPostSample
+  X.l
+  Y.l
+  ThingOrdinal.l
+  PatchWadIndex.l
+  Width.l
+  Height.l
+  FrameIndex.l
+  Rotation.l
+  Flip.l
+  TextureColumn.l
+  PostIndex.l
+  TopDelta.l
+  Length.l
+  DataOffset.l
+  Scale.l
+  Xiscale.l
+  DcIscale.l
+  TextureMid.l
+  DcTextureMid.l
+  RowFrac.l
+  SourceFrac.l
+  Row128.l
+  Sample.l
+  Fullbright.l
+  MapIndex.l
+  ClipTop.l
+  ClipBot.l
+  SourceByte.l
+  MappedByte.l
+  DrawsegX1.l
+EndStructure
+
 Structure SpriteDrawTally
   Magic.l
   SpritesDrawn.l
@@ -138,6 +175,8 @@ Structure SpriteDrawTally
   MaskedSkippedConsumed.l
   InvalidTextureColumns.l
   FuzzPos.l
+  OutOfPostRecordCount.l
+  OutOfPostRecords.SpriteOutOfPostSample[#SPRITEDRAW_OutOfPostCapacity]
 EndStructure
 
 Global gSpriteDraw_LastError.s = ""
@@ -343,6 +382,9 @@ Procedure.i SpriteDrawVisSprite(*Rec.SpriteVisRecord,
   Protected fuzzPos.l
   Protected rowWidth.l = #SPRITEDRAW_Width
   Protected sourceFrac.l
+  Protected row128.l
+  Protected wroteOutOfPost.i
+  Protected *sampleRec.SpriteOutOfPostSample
 
   SpriteDrawSetError("")
   If *Rec = 0 Or *Entry = 0 Or *Frame = 0 Or *Overlay = 0 Or *Tally = 0 Or *Context = 0
@@ -514,10 +556,13 @@ Procedure.i SpriteDrawVisSprite(*Rec.SpriteVisRecord,
       Else
         For row = yl To yh
           sourceFrac = rowFrac >> #FRACBITS
-          sample = sourceFrac & 127
+          row128 = sourceFrac & 127
+          sample = row128
+          wroteOutOfPost = #False
           If sample >= length
             sample = length - 1
             *Tally\OutOfPostSamples + 1
+            wroteOutOfPost = #True
           EndIf
           If SpritePatchCacheDataByte(*Entry, dataOffset + sample, @sourceByte) = #False
             SpriteDrawSetError("Sprite post payload sample failed: " + SpritePatchCacheLastError())
@@ -527,6 +572,40 @@ Procedure.i SpriteDrawVisSprite(*Rec.SpriteVisRecord,
           If mapped < 0
             SpriteDrawSetError("Sprite COLORMAP lookup failed: " + ColormapLastError())
             ProcedureReturn #False
+          EndIf
+          If wroteOutOfPost <> 0 And *Tally\OutOfPostRecordCount < #SPRITEDRAW_OutOfPostCapacity
+            *sampleRec = *Tally\OutOfPostRecords[*Tally\OutOfPostRecordCount]
+            *sampleRec\X = x
+            *sampleRec\Y = row
+            *sampleRec\ThingOrdinal = *Rec\ThingOrdinal
+            *sampleRec\PatchWadIndex = *Rec\PatchWadIndex
+            *sampleRec\Width = *Rec\Width
+            *sampleRec\Height = *Rec\Height
+            *sampleRec\FrameIndex = *Rec\FrameIndex
+            *sampleRec\Rotation = *Rec\Rotation
+            *sampleRec\Flip = *Rec\Flip
+            *sampleRec\TextureColumn = textureColumn
+            *sampleRec\PostIndex = postIndex
+            *sampleRec\TopDelta = topDelta
+            *sampleRec\Length = length
+            *sampleRec\DataOffset = dataOffset
+            *sampleRec\Scale = *Rec\Scale
+            *sampleRec\Xiscale = *Rec\Xiscale
+            *sampleRec\DcIscale = dcIscale
+            *sampleRec\TextureMid = *Rec\TextureMid
+            *sampleRec\DcTextureMid = dcTextureMid
+            *sampleRec\RowFrac = rowFrac
+            *sampleRec\SourceFrac = sourceFrac
+            *sampleRec\Row128 = row128
+            *sampleRec\Sample = sample
+            *sampleRec\Fullbright = *Rec\Fullbright
+            *sampleRec\MapIndex = MapIndex
+            *sampleRec\ClipTop = *Context\ClipTop[x]
+            *sampleRec\ClipBot = *Context\ClipBot[x]
+            *sampleRec\SourceByte = sourceByte
+            *sampleRec\MappedByte = mapped
+            *sampleRec\DrawsegX1 = *Rec\X1
+            *Tally\OutOfPostRecordCount + 1
           EndIf
           planeOffset.q = Int(row) * rowWidth + Int(x)
           If planeOffset.q < 0 Or planeOffset.q >= #SPRITEDRAW_Pixels

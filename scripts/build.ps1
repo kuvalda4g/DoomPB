@@ -40,6 +40,12 @@
     (optional RR01-RR05 owner replay) and -RendererSweepIwadTest (optional
     36-map x 8-heading headless owner sweep).
 
+    M4-07 release targets are -ReleaseTest (MR4-01..MR4-40 unit suite),
+    -ReleaseIntegrationTest (MRI01..MRI04 synthetic integration),
+    -ReleaseIwadTest (optional MRR01..MRR06 owner replay),
+    -CameraSweepIwadTest (optional 36-map interior camera sweep, 576
+    configurations) and -ReleaseBenchmark (BEN4-01 full renderer benchmark).
+
 .PARAMETER Check
     Run only the PureBasic syntax check; no executable is produced.
 
@@ -359,6 +365,11 @@ param(
     [switch]$M3ReleaseTest,
     [switch]$M3ReleaseIwadTest,
     [switch]$M3ReleaseBenchmark,
+    [switch]$ReleaseTest,
+    [switch]$ReleaseIntegrationTest,
+    [switch]$ReleaseIwadTest,
+    [switch]$CameraSweepIwadTest,
+    [switch]$ReleaseBenchmark,
     [string]$CompilerPath = ''
 )
 
@@ -425,12 +436,32 @@ if ($AnimationSweepIwadTest) { $selectedTargets++ }
 if ($M3ReleaseTest) { $selectedTargets++ }
 if ($M3ReleaseIwadTest) { $selectedTargets++ }
 if ($M3ReleaseBenchmark) { $selectedTargets++ }
+if ($ReleaseTest) { $selectedTargets++ }
+if ($ReleaseIntegrationTest) { $selectedTargets++ }
+if ($ReleaseIwadTest) { $selectedTargets++ }
+if ($CameraSweepIwadTest) { $selectedTargets++ }
+if ($ReleaseBenchmark) { $selectedTargets++ }
 if ($selectedTargets -gt 1) {
     Write-Host 'error: test targets select different programs; choose one.' -ForegroundColor Red
     exit 1
 }
 
-if ($PlaneIwadTest) {
+if ($ReleaseTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\unit\renderer_release_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4ReleaseTests.exe'
+} elseif ($ReleaseIntegrationTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_release_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4ReleaseIntegrationTests.exe'
+} elseif ($ReleaseIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_release_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4ReleaseIwadTests.exe'
+} elseif ($CameraSweepIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_camera_sweep_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4CameraSweepIwadTests.exe'
+} elseif ($ReleaseBenchmark) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m4_release_benchmark.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M4ReleaseBenchmark.exe'
+} elseif ($PlaneIwadTest) {
     $sourceFile = Join-Path $repoRoot 'tests\integration\m4_plane_iwad_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M4PlaneIwadTests.exe'
 } elseif ($MaskedTest) {

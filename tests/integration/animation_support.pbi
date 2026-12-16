@@ -194,6 +194,14 @@ Procedure.i AnimSupportAddResources(Variant.l)
   If *data = 0 : ProcedureReturn #False : EndIf
   WallTexWadAdd("PISGA0", *data, patchSize)
   FreeMemory(*data)
+  ; Variant 2 adds the diagnostic pistol flash patch for full weapon/flash
+  ; stress frames; variants 0 and 1 keep their original resource bytes.
+  If Variant = 2
+    *data = AnimSupportSolid(50, 60, 124, @patchSize)
+    If *data = 0 : ProcedureReturn #False : EndIf
+    WallTexWadAdd("PISFA0", *data, patchSize)
+    FreeMemory(*data)
+  EndIf
   WallTexWadAdd("S_END", 0, 0)
 
   ProcedureReturn #True

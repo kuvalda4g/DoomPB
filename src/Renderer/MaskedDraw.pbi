@@ -106,6 +106,35 @@ Structure MaskedRenderConfig
   *Probe.MaskedRenderProbe
 EndStructure
 
+#MASKEDDRAW_OutOfPostCapacity = 16
+
+; Bounded inline diagnostic sample record; no heap allocation. Recorded only
+; when the safe payload clamp fires (rare) and retained in PlaneRenderResult so
+; audit harnesses can independently replay the raw PATCH byte arithmetic.
+Structure MaskedOutOfPostSample
+  X.l
+  Y.l
+  PostIndex.l
+  TopDelta.l
+  Length.l
+  DataOffset.l
+  Scale.l
+  IScale.l
+  TextureMid.l
+  DcTextureMid.l
+  Row.l
+  Frac.l
+  Row128.l
+  Sample.l
+  Kind.l
+  WrappedColumn.l
+  SourceByte.l
+  MappedByte.l
+  LightNum.l
+  ScaleIndex.l
+  MapIndex.l
+EndStructure
+
 Structure MaskedDrawTally
   Magic.l
   ProcessedRecords.l
@@ -121,6 +150,8 @@ Structure MaskedDrawTally
   ClippedPosts.l
   ClampedRows.l
   OffscreenRows.l
+  OutOfPostRecordCount.l
+  OutOfPostRecords.MaskedOutOfPostSample[#MASKEDDRAW_OutOfPostCapacity]
 EndStructure
 
 Global gMaskedDraw_LastError.s = ""
@@ -436,6 +467,9 @@ Procedure.i MaskedDrawColumn(*FrameBuffer.FrameBuffer,
   Protected clamped.l = #False
   Protected clipped.l = #False
   Protected wroteRow.i
+  Protected row128.l
+  Protected rawSample.l
+  Protected *sampleRec.MaskedOutOfPostSample
 
   MaskedDrawSetError("")
   If *FrameBuffer = 0 Or *FrameBuffer\Magic <> #FRAMEBUFFER_Magic Or
@@ -541,22 +575,31 @@ Procedure.i MaskedDrawColumn(*FrameBuffer.FrameBuffer,
     EndIf
 
     For row = yl To yh
+      row128 = 0
+      rawSample = 0
+      wroteRow = #False
       If kind = #MASKEDCACHE_KindDirect
         ; Exact source post-relative &127 sampling.
-        sample = WallTextureSourceRow128(frac)
+        row128 = WallTextureSourceRow128(frac)
+        rawSample = row128
+        sample = row128
         If sample >= length
           sample = length - 1
           *Tally\OutOfPostSamples + 1
+          wroteRow = #True
         EndIf
       Else
         ; Safe non-vanilla fallback: linear run-relative row, bounded.
-        sample = frac >> #FRACBITS
+        rawSample = frac >> #FRACBITS
+        sample = rawSample
         If sample < 0
           sample = 0
           *Tally\OutOfPostSamples + 1
+          wroteRow = #True
         ElseIf sample >= length
           sample = length - 1
           *Tally\OutOfPostSamples + 1
+          wroteRow = #True
         EndIf
       EndIf
       If MaskedTextureCacheDataByte(*Entry, dataOffset + sample, @sourceByte) = #False
@@ -567,6 +610,34 @@ Procedure.i MaskedDrawColumn(*FrameBuffer.FrameBuffer,
                                       sourceByte, @mappedIndex) = #False
         MaskedDrawSetError("Masked COLORMAP lookup failed: " + WallLightingLastError())
         ProcedureReturn #False
+      EndIf
+      If wroteRow <> 0 And *Tally\OutOfPostRecordCount < #MASKEDDRAW_OutOfPostCapacity
+        *sampleRec = *Tally\OutOfPostRecords[*Tally\OutOfPostRecordCount]
+        *sampleRec\X = X
+        *sampleRec\Y = row
+        *sampleRec\PostIndex = postIndex
+        *sampleRec\TopDelta = topDelta
+        *sampleRec\Length = length
+        *sampleRec\DataOffset = dataOffset
+        *sampleRec\Scale = Scale
+        *sampleRec\IScale = iScale
+        *sampleRec\TextureMid = TextureMid
+        *sampleRec\DcTextureMid = dcTextureMid
+        *sampleRec\Row = row
+        *sampleRec\Frac = frac
+        *sampleRec\Row128 = row128
+        *sampleRec\Sample = sample
+        *sampleRec\Kind = kind
+        *sampleRec\WrappedColumn = WrappedColumn
+        *sampleRec\SourceByte = sourceByte
+        *sampleRec\MappedByte = mappedIndex
+        *sampleRec\LightNum = LightNum
+        *sampleRec\ScaleIndex = scaleIndex
+        If WallLightingTableMapIndexChecked(*Table, LightNum, scaleIndex, @rawSample) = #False
+          rawSample = -1
+        EndIf
+        *sampleRec\MapIndex = rawSample
+        *Tally\OutOfPostRecordCount + 1
       EndIf
       If mappedIndex < 0 Or mappedIndex > 255
         MaskedDrawSetError("Masked mapped palette index is outside 0..255.")

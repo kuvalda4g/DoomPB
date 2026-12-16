@@ -247,7 +247,8 @@ Procedure.i PlaneFillSpan(*Frame.PlaneFrame, *Plan.WallSpanPlan,
     EndIf
     If *Plan\MarkCeiling <> 0
       If PlaneMarkCeilingBand(*Frame, *CeilingHandle\l, column,
-                              ceilClip, floorClip, yl, @storedCeiling) = #False
+                              ceilClip, floorClip, yl, @storedCeiling,
+                              *Plan\SpanIndex) = #False
         PlaneFillSetError("Plane fill span: ceiling band mark failed at x=" + Str(column) +
                           ": " + PlanesLastError())
         ProcedureReturn #False
@@ -264,7 +265,8 @@ Procedure.i PlaneFillSpan(*Frame.PlaneFrame, *Plan.WallSpanPlan,
     EndIf
     If *Plan\MarkFloor <> 0
       If PlaneMarkFloorBand(*Frame, *FloorHandle\l, column,
-                            ceilClip, floorClip, yh, @storedFloor) = #False
+                            ceilClip, floorClip, yh, @storedFloor,
+                            *Plan\SpanIndex) = #False
         PlaneFillSetError("Plane fill span: floor band mark failed at x=" + Str(column) +
                           ": " + PlanesLastError())
         ProcedureReturn #False

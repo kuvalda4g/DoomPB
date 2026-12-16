@@ -1168,7 +1168,8 @@ Procedure.i WallVisibilityBuild(*Level.MapLevel, *Camera.BspCamera,
                                 *Projection.Projection, *Flats.FlatCatalog,
                                 *Textures.TextureCatalog, *Result.WallVisibilityResult,
                                 ViewZFixed.l = 0, *PlaneFrame.PlaneFrame = 0,
-                                *Timeline.WallPlaneTimeline = 0)
+                                *Timeline.WallPlaneTimeline = 0,
+                                EnableProvenance.i = #False)
   Protected cameraX.l = 0
   Protected cameraY.l = 0
   Protected heading.q = 0
@@ -1427,7 +1428,8 @@ Procedure.i WallVisibilityBuild(*Level.MapLevel, *Camera.BspCamera,
   EndIf
   If planeEnabled And failure = 0
     If PlaneFrameBegin(*PlaneFrame, *Projection, cameraX, cameraY, heading,
-                       ViewZFixed, skyFlatIndex) = #False
+                       ViewZFixed, skyFlatIndex, #PLANE_MaxVisplanes,
+                       Bool(EnableProvenance <> 0)) = #False
       failureText = "Wall visibility plane frame begin failed: " + PlanesLastError()
       failure = 1
     Else
@@ -1587,6 +1589,18 @@ Procedure.i WallVisibilityBuild(*Level.MapLevel, *Camera.BspCamera,
                               " projection failed at seg " + Str(segIndex) + ": " + WallProjectLastError()
                 failure = 1
                 Break
+              EndIf
+              ; Lazy closed-door provenance: a visible closed-door span with a
+              ; painted upper/lower tier is the only source of the legal
+              ; same-span tier/opposite-plane overwrite. Enable owner tracking
+              ; before this span's marks so its band producer is recorded.
+              If plan\ClosedDoor <> 0 And (plan\TopTier <> 0 Or plan\BottomTier <> 0)
+                If PlaneFrameEnableProvenance(*PlaneFrame) = #False
+                  failureText = "Plane chronology provenance enable failed for span " +
+                                Str(fillIndex) + ": " + PlanesLastError()
+                  failure = 1
+                  Break
+                EndIf
               EndIf
               ceilingBefore = ceilingHandle
               floorBefore = floorHandle
