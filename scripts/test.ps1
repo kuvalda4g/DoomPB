@@ -98,6 +98,9 @@ $releaseIntegrationTestExe = Join-Path $repoRoot 'build\DoomPB-M4ReleaseIntegrat
 $releaseIwadTestExe = Join-Path $repoRoot 'build\DoomPB-M4ReleaseIwadTests.exe'
 $cameraSweepIwadTestExe = Join-Path $repoRoot 'build\DoomPB-M4CameraSweepIwadTests.exe'
 $releaseBenchmarkExe = Join-Path $repoRoot 'build\DoomPB-M4ReleaseBenchmark.exe'
+$ticTestExe = Join-Path $repoRoot 'build\DoomPB-TicSchedulerTests.exe'
+$ticIntegrationTestExe = Join-Path $repoRoot 'build\DoomPB-M5TicIntegrationTests.exe'
+$ticIwadTestExe = Join-Path $repoRoot 'build\DoomPB-M5TicIwadTests.exe'
 
 $script:checks   = 0
 $script:failures = 0
@@ -117,11 +120,11 @@ function Test-Condition {
 }
 
 function Invoke-BuildStep {
-    param([switch]$Check, [switch]$Test, [switch]$LumpTest, [switch]$GraphicsTest, [switch]$DisplayTest, [switch]$ResourceTest, [switch]$TextureDefTest, [switch]$CompositeTest, [switch]$FlatSpriteTest, [switch]$MapTypesTest, [switch]$MapLoaderTest, [switch]$IntegrationTest, [switch]$FixedTest, [switch]$FixedIwadTest, [switch]$GeometryTest, [switch]$GeometryIntegrationTest, [switch]$GeometryIwadTest, [switch]$BspTest, [switch]$BspIntegrationTest, [switch]$BspIwadTest, [switch]$WallClippingTest, [switch]$WallClippingIntegrationTest, [switch]$WallClippingIwadTest, [switch]$WallProjectionTest, [switch]$WallRenderIntegrationTest, [switch]$WallRenderIwadTest, [switch]$WallTextureTest, [switch]$WallTextureIntegrationTest, [switch]$WallTextureIwadTest, [switch]$PlaneTest, [switch]$PlaneIntegrationTest, [switch]$PlaneIwadTest, [switch]$SkyTest, [switch]$SkyIntegrationTest, [switch]$SkyIwadTest, [switch]$MaskedTest, [switch]$MaskedIntegrationTest, [switch]$MaskedIwadTest, [switch]$RendererCorrectnessTest, [switch]$RendererCorrectnessIntegrationTest, [switch]$RendererReplayIwadTest, [switch]$RendererSweepIwadTest, [switch]$SpriteRenderTest, [switch]$SpriteIntegrationTest, [switch]$SpriteIwadTest, [switch]$SpriteSweepIwadTest, [switch]$PSpriteTest, [switch]$PSpriteIntegrationTest, [switch]$PSpriteIwadTest, [switch]$PSpriteSweepIwadTest, [switch]$AnimationTest, [switch]$AnimationIntegrationTest, [switch]$AnimationIwadTest, [switch]$AnimationSweepIwadTest, [switch]$M3ReleaseTest, [switch]$M3ReleaseIwadTest, [switch]$M3ReleaseBenchmark, [switch]$ReleaseTest, [switch]$ReleaseIntegrationTest, [switch]$ReleaseIwadTest, [switch]$CameraSweepIwadTest, [switch]$ReleaseBenchmark)
+    param([switch]$Check, [switch]$Test, [switch]$LumpTest, [switch]$GraphicsTest, [switch]$DisplayTest, [switch]$ResourceTest, [switch]$TextureDefTest, [switch]$CompositeTest, [switch]$FlatSpriteTest, [switch]$MapTypesTest, [switch]$MapLoaderTest, [switch]$IntegrationTest, [switch]$FixedTest, [switch]$FixedIwadTest, [switch]$GeometryTest, [switch]$GeometryIntegrationTest, [switch]$GeometryIwadTest, [switch]$BspTest, [switch]$BspIntegrationTest, [switch]$BspIwadTest, [switch]$WallClippingTest, [switch]$WallClippingIntegrationTest, [switch]$WallClippingIwadTest, [switch]$WallProjectionTest, [switch]$WallRenderIntegrationTest, [switch]$WallRenderIwadTest, [switch]$WallTextureTest, [switch]$WallTextureIntegrationTest, [switch]$WallTextureIwadTest, [switch]$PlaneTest, [switch]$PlaneIntegrationTest, [switch]$PlaneIwadTest, [switch]$SkyTest, [switch]$SkyIntegrationTest, [switch]$SkyIwadTest, [switch]$MaskedTest, [switch]$MaskedIntegrationTest, [switch]$MaskedIwadTest, [switch]$RendererCorrectnessTest, [switch]$RendererCorrectnessIntegrationTest, [switch]$RendererReplayIwadTest, [switch]$RendererSweepIwadTest, [switch]$SpriteRenderTest, [switch]$SpriteIntegrationTest, [switch]$SpriteIwadTest, [switch]$SpriteSweepIwadTest, [switch]$PSpriteTest, [switch]$PSpriteIntegrationTest, [switch]$PSpriteIwadTest, [switch]$PSpriteSweepIwadTest, [switch]$AnimationTest, [switch]$AnimationIntegrationTest, [switch]$AnimationIwadTest, [switch]$AnimationSweepIwadTest, [switch]$M3ReleaseTest, [switch]$M3ReleaseIwadTest, [switch]$M3ReleaseBenchmark, [switch]$ReleaseTest, [switch]$ReleaseIntegrationTest, [switch]$ReleaseIwadTest, [switch]$CameraSweepIwadTest, [switch]$ReleaseBenchmark, [switch]$TicTest, [switch]$TicIntegrationTest, [switch]$TicIwadTest)
     if ([string]::IsNullOrWhiteSpace($CompilerPath)) {
-        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest -RendererCorrectnessTest:$RendererCorrectnessTest -RendererCorrectnessIntegrationTest:$RendererCorrectnessIntegrationTest -RendererReplayIwadTest:$RendererReplayIwadTest -RendererSweepIwadTest:$RendererSweepIwadTest -SpriteRenderTest:$SpriteRenderTest -SpriteIntegrationTest:$SpriteIntegrationTest -SpriteIwadTest:$SpriteIwadTest -SpriteSweepIwadTest:$SpriteSweepIwadTest -PSpriteTest:$PSpriteTest -PSpriteIntegrationTest:$PSpriteIntegrationTest -PSpriteIwadTest:$PSpriteIwadTest -PSpriteSweepIwadTest:$PSpriteSweepIwadTest -AnimationTest:$AnimationTest -AnimationIntegrationTest:$AnimationIntegrationTest -AnimationIwadTest:$AnimationIwadTest -AnimationSweepIwadTest:$AnimationSweepIwadTest -ReleaseTest:$ReleaseTest -ReleaseIntegrationTest:$ReleaseIntegrationTest -ReleaseIwadTest:$ReleaseIwadTest -CameraSweepIwadTest:$CameraSweepIwadTest -ReleaseBenchmark:$ReleaseBenchmark
+        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest -RendererCorrectnessTest:$RendererCorrectnessTest -RendererCorrectnessIntegrationTest:$RendererCorrectnessIntegrationTest -RendererReplayIwadTest:$RendererReplayIwadTest -RendererSweepIwadTest:$RendererSweepIwadTest -SpriteRenderTest:$SpriteRenderTest -SpriteIntegrationTest:$SpriteIntegrationTest -SpriteIwadTest:$SpriteIwadTest -SpriteSweepIwadTest:$SpriteSweepIwadTest -PSpriteTest:$PSpriteTest -PSpriteIntegrationTest:$PSpriteIntegrationTest -PSpriteIwadTest:$PSpriteIwadTest -PSpriteSweepIwadTest:$PSpriteSweepIwadTest -AnimationTest:$AnimationTest -AnimationIntegrationTest:$AnimationIntegrationTest -AnimationIwadTest:$AnimationIwadTest -AnimationSweepIwadTest:$AnimationSweepIwadTest -ReleaseTest:$ReleaseTest -ReleaseIntegrationTest:$ReleaseIntegrationTest -ReleaseIwadTest:$ReleaseIwadTest -CameraSweepIwadTest:$CameraSweepIwadTest -ReleaseBenchmark:$ReleaseBenchmark -TicTest:$TicTest -TicIntegrationTest:$TicIntegrationTest -TicIwadTest:$TicIwadTest
     } else {
-        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest -RendererCorrectnessTest:$RendererCorrectnessTest -RendererCorrectnessIntegrationTest:$RendererCorrectnessIntegrationTest -RendererReplayIwadTest:$RendererReplayIwadTest -RendererSweepIwadTest:$RendererSweepIwadTest -SpriteRenderTest:$SpriteRenderTest -SpriteIntegrationTest:$SpriteIntegrationTest -SpriteIwadTest:$SpriteIwadTest -SpriteSweepIwadTest:$SpriteSweepIwadTest -PSpriteTest:$PSpriteTest -PSpriteIntegrationTest:$PSpriteIntegrationTest -PSpriteIwadTest:$PSpriteIwadTest -PSpriteSweepIwadTest:$PSpriteSweepIwadTest -AnimationTest:$AnimationTest -AnimationIntegrationTest:$AnimationIntegrationTest -AnimationIwadTest:$AnimationIwadTest -AnimationSweepIwadTest:$AnimationSweepIwadTest -ReleaseTest:$ReleaseTest -ReleaseIntegrationTest:$ReleaseIntegrationTest -ReleaseIwadTest:$ReleaseIwadTest -CameraSweepIwadTest:$CameraSweepIwadTest -ReleaseBenchmark:$ReleaseBenchmark -CompilerPath $CompilerPath
+        & $buildScript -Check:$Check -Test:$Test -LumpTest:$LumpTest -GraphicsTest:$GraphicsTest -DisplayTest:$DisplayTest -ResourceTest:$ResourceTest -TextureDefTest:$TextureDefTest -CompositeTest:$CompositeTest -FlatSpriteTest:$FlatSpriteTest -MapTypesTest:$MapTypesTest -MapLoaderTest:$MapLoaderTest -IntegrationTest:$IntegrationTest -FixedTest:$FixedTest -FixedIwadTest:$FixedIwadTest -GeometryTest:$GeometryTest -GeometryIntegrationTest:$GeometryIntegrationTest -GeometryIwadTest:$GeometryIwadTest -BspTest:$BspTest -BspIntegrationTest:$BspIntegrationTest -BspIwadTest:$BspIwadTest -WallClippingTest:$WallClippingTest -WallClippingIntegrationTest:$WallClippingIntegrationTest -WallClippingIwadTest:$WallClippingIwadTest -WallProjectionTest:$WallProjectionTest -WallRenderIntegrationTest:$WallRenderIntegrationTest -WallRenderIwadTest:$WallRenderIwadTest -WallTextureTest:$WallTextureTest -WallTextureIntegrationTest:$WallTextureIntegrationTest -WallTextureIwadTest:$WallTextureIwadTest -M3ReleaseTest:$M3ReleaseTest -M3ReleaseIwadTest:$M3ReleaseIwadTest -M3ReleaseBenchmark:$M3ReleaseBenchmark -PlaneTest:$PlaneTest -PlaneIntegrationTest:$PlaneIntegrationTest -PlaneIwadTest:$PlaneIwadTest -SkyTest:$SkyTest -SkyIntegrationTest:$SkyIntegrationTest -SkyIwadTest:$SkyIwadTest -MaskedTest:$MaskedTest -MaskedIntegrationTest:$MaskedIntegrationTest -MaskedIwadTest:$MaskedIwadTest -RendererCorrectnessTest:$RendererCorrectnessTest -RendererCorrectnessIntegrationTest:$RendererCorrectnessIntegrationTest -RendererReplayIwadTest:$RendererReplayIwadTest -RendererSweepIwadTest:$RendererSweepIwadTest -SpriteRenderTest:$SpriteRenderTest -SpriteIntegrationTest:$SpriteIntegrationTest -SpriteIwadTest:$SpriteIwadTest -SpriteSweepIwadTest:$SpriteSweepIwadTest -PSpriteTest:$PSpriteTest -PSpriteIntegrationTest:$PSpriteIntegrationTest -PSpriteIwadTest:$PSpriteIwadTest -PSpriteSweepIwadTest:$PSpriteSweepIwadTest -AnimationTest:$AnimationTest -AnimationIntegrationTest:$AnimationIntegrationTest -AnimationIwadTest:$AnimationIwadTest -AnimationSweepIwadTest:$AnimationSweepIwadTest -ReleaseTest:$ReleaseTest -ReleaseIntegrationTest:$ReleaseIntegrationTest -ReleaseIwadTest:$ReleaseIwadTest -CameraSweepIwadTest:$CameraSweepIwadTest -ReleaseBenchmark:$ReleaseBenchmark -TicTest:$TicTest -TicIntegrationTest:$TicIntegrationTest -TicIwadTest:$TicIwadTest -CompilerPath $CompilerPath
     }
     return $LASTEXITCODE
 }
@@ -133,6 +136,62 @@ function Invoke-DoomPB {
         ExitCode = $LASTEXITCODE
         Output   = $output
     }
+}
+
+function Invoke-DoomPBTimeout {
+    param(
+        [string[]]$Arguments,
+        [int]$TimeoutMs = 10000
+    )
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $exePath
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $quoted = @()
+    foreach ($a in $Arguments) {
+        if ($a -match '[\s"]') {
+            $quoted += '"' + ($a -replace '"', '\"') + '"'
+        } else {
+            $quoted += $a
+        }
+    }
+    $psi.Arguments = ($quoted -join ' ')
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $outTask = $p.StandardOutput.ReadToEndAsync()
+    $errTask = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit($TimeoutMs)) {
+        try { $p.Kill() } catch {}
+        return [pscustomobject]@{
+            ExitCode = -999
+            TimedOut = $true
+            Output   = "TIMEOUT after $TimeoutMs ms"
+        }
+    }
+    $p.WaitForExit()
+    return [pscustomobject]@{
+        ExitCode = $p.ExitCode
+        TimedOut = $false
+        Output   = ($outTask.Result + $errTask.Result)
+    }
+}
+
+function Get-TicSummaryTokens {
+    param([string]$Output)
+    $tokens = @{}
+    foreach ($line in ($Output -split "`r?`n")) {
+        if ($line -match '^Summary:\s*(.*)$') {
+            $body = $Matches[1]
+            foreach ($pair in ($body -split '\s+')) {
+                if ($pair -match '^([^=]+)=(.*)$') {
+                    $tokens[$Matches[1]] = $Matches[2]
+                }
+            }
+            break
+        }
+    }
+    return $tokens
 }
 
 Write-Host '== Syntax check =='
@@ -1384,6 +1443,60 @@ if ([string]::IsNullOrWhiteSpace($IwadPath)) {
     }
 }
 
+Write-Host '== M5-01 tic scheduler/loop suites =='
+
+$status = Invoke-BuildStep -Check -TicTest
+Test-Condition ($status -eq 0) 'M5-01 tic scheduler unit source syntax check passes'
+$status = Invoke-BuildStep -TicTest
+Test-Condition ($status -eq 0) 'M5-01 tic scheduler unit executable builds'
+Test-Condition (Test-Path -LiteralPath $ticTestExe -PathType Leaf) 'M5-01 tic scheduler unit executable exists'
+$ticUnitOutput = & $ticTestExe 2>&1 | Out-String
+Test-Condition ($LASTEXITCODE -eq 0) 'M5-01 TIC01-TIC48 unit suite exits with 0'
+Test-Condition ($ticUnitOutput -match 'cases=48 assertions=[0-9]+ failures=0') 'M5-01 unit suite reports 48 cases/0 failures'
+Test-Condition ($ticUnitOutput -match 'CASE TIC01') 'M5-01 unit suite executed TIC01'
+Test-Condition ($ticUnitOutput -match 'CASE TIC24') 'M5-01 unit suite executed TIC24'
+Test-Condition ($ticUnitOutput -match 'CASE TIC46') 'M5-01 unit suite executed TIC46 fixture replay'
+Test-Condition ($ticUnitOutput -match 'CASE TIC48') 'M5-01 unit suite executed TIC48'
+
+$status = Invoke-BuildStep -Check -TicIntegrationTest
+Test-Condition ($status -eq 0) 'M5-01 tic integration source syntax check passes'
+$status = Invoke-BuildStep -TicIntegrationTest
+Test-Condition ($status -eq 0) 'M5-01 tic integration executable builds'
+Test-Condition (Test-Path -LiteralPath $ticIntegrationTestExe -PathType Leaf) 'M5-01 tic integration executable exists'
+$ticIntegrationOutput = & $ticIntegrationTestExe 2>&1 | Out-String
+Test-Condition ($LASTEXITCODE -eq 0) 'M5-01 TLI01-TLI04 integration suite exits with 0'
+Test-Condition ($ticIntegrationOutput -match 'cases=4 assertions=[0-9]+ failures=0') 'M5-01 integration suite reports 4 cases/0 failures'
+Test-Condition ($ticIntegrationOutput -match 'CASE TLI01') 'M5-01 integration suite executed TLI01'
+Test-Condition ($ticIntegrationOutput -match 'CASE TLI02') 'M5-01 integration suite executed TLI02'
+Test-Condition ($ticIntegrationOutput -match 'CASE TLI03') 'M5-01 integration suite executed TLI03'
+Test-Condition ($ticIntegrationOutput -match 'CASE TLI04') 'M5-01 integration suite executed TLI04'
+
+$status = Invoke-BuildStep -Check -TicIwadTest
+Test-Condition ($status -eq 0) 'M5-01 owner tic replay source syntax check passes'
+$status = Invoke-BuildStep -TicIwadTest
+Test-Condition ($status -eq 0) 'M5-01 owner tic replay executable builds'
+Test-Condition (Test-Path -LiteralPath $ticIwadTestExe -PathType Leaf) 'M5-01 owner tic replay executable exists'
+$ticBadPath = & $ticIwadTestExe 'definitely-missing-doompb.wad' 2>&1 | Out-String
+$ticBadStatus = $LASTEXITCODE
+Test-Condition ($ticBadStatus -eq 1) 'M5-01 owner harness rejects invalid supplied path with exit 1'
+Test-Condition ($ticBadPath -match 'does not exist') 'M5-01 owner harness diagnostics invalid path'
+if ([string]::IsNullOrWhiteSpace($IwadPath)) {
+    $ticIwadNoPath = & $ticIwadTestExe 2>&1 | Out-String
+    Test-Condition ($LASTEXITCODE -eq 0) 'M5-01 owner harness exits 0 without a path'
+    Test-Condition ($ticIwadNoPath -match 'NOT RUN') 'M5-01 owner harness reports NOT RUN without a path'
+    Test-Condition ($ticIwadNoPath -match 'cases=0 assertions=0 failures=0') 'M5-01 owner harness reports 0/0 without a path'
+} else {
+    Test-Condition (Test-Path -LiteralPath $IwadPath -PathType Leaf) 'explicit owner IWAD path exists for M5-01'
+    if (Test-Path -LiteralPath $IwadPath -PathType Leaf) {
+        $ticIwadOutput = & $ticIwadTestExe $IwadPath 2>&1 | Out-String
+        Test-Condition ($LASTEXITCODE -eq 0) 'M5-01 TLR01-TLR02 owner replay exits with 0'
+        Test-Condition ($ticIwadOutput -match 'cases=2 assertions=[0-9]+ failures=0') 'M5-01 owner replay reports 2 cases/0 failures'
+        Test-Condition ($ticIwadOutput -match 'ACTIVE cycles=13 texture=9 flat=4 skipped=9 global_lcm=96') 'M5-01 independent raw audit resolved owner 13 cycles/LCM96'
+        Test-Condition ($ticIwadOutput -match 'IWAD size=12408292 md5=c4fe9fd920207691a9f493668e0a2083') 'M5-01 owner replay used known read-only IWAD'
+        Test-Condition ($ticIwadOutput -match 'owner IWAD size/MD5 unchanged read-only') 'M5-01 owner replay verified IWAD unchanged'
+    }
+}
+
 Write-Host '== M4-07 release suites =='
 
 $status = Invoke-BuildStep -Check -ReleaseTest
@@ -1647,6 +1760,303 @@ if (-not [string]::IsNullOrWhiteSpace($IwadPath) -and (Test-Path -LiteralPath $I
     Test-Condition ((Get-Item -LiteralPath $frameOutCli).Length -eq 64000) 'owner existing --frame-out destination remains 64000 bytes'
     if (Test-Path -LiteralPath $frameOutCli) { Remove-Item -LiteralPath $frameOutCli -Force }
 }
+
+Write-Host ''
+Write-Host '== M5-01 headless CLI / real monotonic clock =='
+
+$result = Invoke-DoomPB -Arguments @('--help')
+Test-Condition ($result.Output -match '--run-tics') '--help documents M5-01 --run-tics'
+Test-Condition ($result.Output -match '--tic-window') '--help documents M5-01 --tic-window'
+
+$invalidRunTicsCases = @(
+    @{ Args = @('--run-tics'); Desc = 'missing --run-tics count' },
+    @{ Args = @('--run-tics', ''); Desc = 'empty --run-tics value' },
+    @{ Args = @('--run-tics', '0'); Desc = 'zero --run-tics' },
+    @{ Args = @('--run-tics', '000'); Desc = 'leading-zero zero --run-tics' },
+    @{ Args = @('--run-tics', '-1'); Desc = 'negative --run-tics' },
+    @{ Args = @('--run-tics', '+1'); Desc = 'plus-signed --run-tics' },
+    @{ Args = @('--run-tics', ' 1'); Desc = 'leading-space --run-tics' },
+    @{ Args = @('--run-tics', '1 '); Desc = 'trailing-space --run-tics' },
+    @{ Args = @('--run-tics', '1.0'); Desc = 'fractional --run-tics' },
+    @{ Args = @('--run-tics', '1x'); Desc = 'junk-suffix --run-tics' },
+    @{ Args = @('--run-tics', '3501'); Desc = 'above-max --run-tics' },
+    @{ Args = @('--run-tics', '999999999999999999999999999999'); Desc = 'overflow --run-tics' },
+    @{ Args = @('--run-tics', '1', '--run-tics', '2'); Desc = 'duplicate --run-tics' },
+    @{ Args = @('--tic-window'); Desc = '--tic-window without --run-tics' },
+    @{ Args = @('--run-tics', '5', '--tic-window', '--tic-window'); Desc = 'duplicate --tic-window' },
+    @{ Args = @('--run-tics', '1', '--iwad', 'definitely-missing-doompb.wad', '--dump-info'); Desc = '--run-tics with --iwad/metadata' },
+    @{ Args = @('--run-tics', '1', '--leveltime', '0'); Desc = '--run-tics with --leveltime' },
+    @{ Args = @('--run-tics', '1', '--weapon', 'pistol'); Desc = '--run-tics with --weapon' },
+    @{ Args = @('--run-tics', '1', '--weapon-flash'); Desc = '--run-tics with --weapon-flash' },
+    @{ Args = @('--run-tics', '1', '--show-planes', 'E1M1'); Desc = '--run-tics with renderer mode' },
+    @{ Args = @('--run-tics', '1', '--show-title'); Desc = '--run-tics with --show-title' },
+    @{ Args = @('--run-tics', '1', '--map-info', 'E1M1'); Desc = '--run-tics with --map-info' },
+    @{ Args = @('--run-tics', '1', '--dump-info'); Desc = '--run-tics with --dump-info' },
+    @{ Args = @('--run-tics', '1', '--lump-info', 'PLAYPAL'); Desc = '--run-tics with --lump-info' }
+)
+foreach ($case in $invalidRunTicsCases) {
+    $r = Invoke-DoomPB -Arguments $case.Args
+    Test-Condition ($r.ExitCode -eq 2) "invalid CLI rejected with 2: $($case.Desc) (got $($r.ExitCode))"
+}
+$noTicFile = Join-Path $repoRoot 'build\m5_tic_no_output.bin'
+if (Test-Path -LiteralPath $noTicFile) { Remove-Item -LiteralPath $noTicFile -Force }
+$result = Invoke-DoomPB -Arguments @('--run-tics', '1', '--frame-out', $noTicFile)
+Test-Condition ($result.ExitCode -eq 2) '--run-tics combined with --frame-out exits with 2'
+Test-Condition (-not (Test-Path -LiteralPath $noTicFile -PathType Leaf)) 'rejected --run-tics/--frame-out creates no file'
+
+$r = Invoke-DoomPBTimeout -Arguments @('--run-tics', '0001') -TimeoutMs 3000
+$tok = Get-TicSummaryTokens $r.Output
+Test-Condition ($r.ExitCode -eq 0 -and -not $r.TimedOut) '--run-tics 0001 exits with 0'
+Test-Condition ($tok['requested'] -eq '1' -and $tok['executed'] -eq '1' -and
+                $tok['leveltime'] -eq '1' -and $tok['picture_time'] -eq '0') 'headless 0001 leading-zero count yields state 1/1/1/0'
+Test-Condition ($r.Output -match 'Mode: clock-only' -and
+                $r.Output -match 'Windows QueryPerformanceCounter/QueryPerformanceFrequency') 'headless 0001 reports clock-only and real Windows QPC backend'
+Test-Condition ($r.Output -notmatch 'WAD file:' -and $r.Output -notmatch 'TITLEPIC') 'headless --run-tics does not open WAD or TITLEPIC'
+
+$timingCounts = @(35, 35, 70, 70)
+$timingLabels = @('35-first', '35-repeat', '70-first', '70-repeat')
+for ($ti = 0; $ti -lt $timingCounts.Count; $ti++) {
+    $count = $timingCounts[$ti]
+    $label = $timingLabels[$ti]
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $r = Invoke-DoomPBTimeout -Arguments @('--run-tics', "$count") -TimeoutMs 7000
+    $sw.Stop()
+    $tok = Get-TicSummaryTokens $r.Output
+    Test-Condition ($r.ExitCode -eq 0 -and -not $r.TimedOut) "headless real clock $label exits with 0 without timeout"
+    Test-Condition ($tok['mode'] -eq 'clock-only' -and $tok['rate'] -eq '35' -and
+                    $tok['requested'] -eq "$count" -and $tok['executed'] -eq "$count" -and
+                    $tok['gametic'] -eq "$count" -and $tok['active'] -eq "$count" -and
+                    $tok['paused'] -eq '0' -and $tok['leveltime'] -eq "$count" -and
+                    $tok['picture_valid'] -eq '1' -and $tok['picture_time'] -eq "$($count - 1)" -and
+                    $tok['terminal_unused'] -eq '0' -and $tok['unexecuted'] -eq '0' -and
+                    $tok['stop_reason'] -eq 'TICK_LIMIT') "headless real clock $label exact state ${count}/${count}/$($count - 1)"
+    $raw = [long]$tok['raw_due']
+    $executed = [long]$tok['executed']
+    $dropped = [long]$tok['dropped']
+    $unused = [long]$tok['terminal_unused']
+    $unexecuted = [long]$tok['unexecuted']
+    Test-Condition ($raw -eq ($executed + $dropped + $unused + $unexecuted)) "headless real clock $label accounting invariant raw=executed+dropped+unused+unexecuted"
+    $freq = [long]$tok['frequency']
+    $elapsedUnits = [long]$tok['elapsed_units']
+    if ($dropped -eq 0) {
+        $minUnits = [long](($count * $freq + 34) / 35)
+        Test-Condition ($elapsedUnits -ge $minUnits) "headless real clock $label elapsed >= ceil($count*F/35) with zero drops"
+    } else {
+        Write-Host "  NOTE: headless $label observed $dropped dropped wall-time tics (host stall); accounting still exact"
+        Test-Condition ($elapsedUnits -ge 0 -and $raw -gt 0) "headless real clock $label reported honest drop accounting"
+    }
+    Test-Condition ([int]$tok['max_batch'] -ge 1 -and [int]$tok['max_batch'] -le 8) "headless real clock $label max batch in 1..8"
+    Test-Condition ($sw.ElapsedMilliseconds -lt 6500) "headless real clock $label completed within bounded real time"
+}
+
+Write-Host ''
+Write-Host '== M5-01 optional real diagnostic window tests =='
+if (-not ('W32DoomTic' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class W32DoomTic {
+    public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr hWndParent, EnumProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder sb, int max);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
+    public struct RECT { public int Left, Top, Right, Bottom; }
+    public static string Text(IntPtr h) { var sb = new StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
+    public static string ChildTextByPrefix(IntPtr parent, string prefix) {
+        string result = "";
+        EnumChildWindows(parent, (h, l) => { string t = Text(h); if (t.StartsWith(prefix)) { result = t; return false; } return true; }, IntPtr.Zero);
+        return result;
+    }
+    public static bool ClickButton(IntPtr parent, string label) {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(parent, (h, l) => { if (Text(h) == label) { found = h; return false; } return true; }, IntPtr.Zero);
+        if (found == IntPtr.Zero) return false;
+        return PostMessage(found, 0x00F5, IntPtr.Zero, IntPtr.Zero);
+    }
+    public static bool CloseTop(IntPtr h) { return PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+    public static string ClientSize(IntPtr h) { RECT r; GetClientRect(h, out r); return (r.Right - r.Left) + "x" + (r.Bottom - r.Top); }
+}
+'@
+}
+$diagEvidence = Join-Path $repoRoot 'build\m5_01_tic_window_evidence.log'
+if (Test-Path -LiteralPath $diagEvidence) { Remove-Item -LiteralPath $diagEvidence -Force }
+
+function Start-DiagWindowProcess {
+    param([int]$Count, [string]$Tag)
+    $outFile = Join-Path $repoRoot ("build\m5_diag_${Tag}_out.txt")
+    $errFile = Join-Path $repoRoot ("build\m5_diag_${Tag}_err.txt")
+    if (Test-Path -LiteralPath $outFile) { Remove-Item -LiteralPath $outFile -Force }
+    if (Test-Path -LiteralPath $errFile) { Remove-Item -LiteralPath $errFile -Force }
+    $p = Start-Process -FilePath $exePath -ArgumentList @('--run-tics', "$Count", '--tic-window') -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+    $hwnd = [IntPtr]::Zero
+    $deadline = (Get-Date).AddSeconds(3)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 25
+        $p.Refresh()
+        if ($p.HasExited) { break }
+        if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $p.MainWindowHandle; break }
+    }
+    return [pscustomobject]@{ Process = $p; Hwnd = $hwnd; OutFile = $outFile; ErrFile = $errFile; Tag = $Tag }
+}
+
+function Get-DiagOuterLevel {
+    param([IntPtr]$Hwnd)
+    $t = [W32DoomTic]::ChildTextByPrefix($Hwnd, 'Outer tic:')
+    if ($t -match 'Outer tic:\s*(\d+)\s+Level time:\s*(\d+)') {
+        return @([long]$Matches[1], [long]$Matches[2])
+    }
+    return @(-1, -1)
+}
+
+function Wait-DiagExit {
+    param([System.Diagnostics.Process]$Process, [int]$TimeoutMs = 5000)
+    if (-not $Process.WaitForExit($TimeoutMs)) {
+        try { $Process.Kill() } catch {}
+        return $false
+    }
+    return $true
+}
+
+# Case 1: automatic completion at 70 outer tics.
+$dw = Start-DiagWindowProcess -Count 70 -Tag 'auto'
+Test-Condition ($dw.Hwnd -ne [IntPtr]::Zero) 'M5-01 diagnostic window appeared for --run-tics 70 --tic-window'
+if ($dw.Hwnd -ne [IntPtr]::Zero) {
+    $title = [W32DoomTic]::Text($dw.Hwnd)
+    $client = [W32DoomTic]::ClientSize($dw.Hwnd)
+    Test-Condition ($title -eq 'DoomPB 0.4.0 - M5-01 tic loop diagnostic') 'M5-01 diagnostic title exact'
+    Test-Condition ($client -eq '480x240') 'M5-01 diagnostic client area 480x240'
+    Test-Condition ([W32DoomTic]::ChildTextByPrefix($dw.Hwnd, 'Outer tic:') -ne '') 'M5-01 diagnostic text counter present'
+    $firstText = [W32DoomTic]::ChildTextByPrefix($dw.Hwnd, 'Outer tic:')
+    $sawChange = $false
+    $deadline = (Get-Date).AddSeconds(1.5)
+    while ((Get-Date) -lt $deadline -and -not $dw.Process.HasExited) {
+        Start-Sleep -Milliseconds 40
+        $t = [W32DoomTic]::ChildTextByPrefix($dw.Hwnd, 'Outer tic:')
+        if ($t -ne $firstText -and $t -ne '') { $sawChange = $true; break }
+    }
+    Test-Condition $sawChange 'M5-01 automatic diagnostic window counters changed while running'
+}
+$exited = Wait-DiagExit -Process $dw.Process -TimeoutMs 5000
+Test-Condition $exited 'M5-01 --run-tics 70 --tic-window auto-closes and exits'
+$outText = (Get-Content -LiteralPath $dw.OutFile -Raw -ErrorAction SilentlyContinue)
+if ($null -eq $outText) { $outText = '' }
+$tok = Get-TicSummaryTokens $outText
+Test-Condition ($dw.Process.ExitCode -eq 0) 'M5-01 diagnostic auto-completion exits with 0'
+Test-Condition ($tok['requested'] -eq '70' -and $tok['executed'] -eq '70' -and
+                $tok['leveltime'] -eq '70' -and $tok['picture_time'] -eq '69' -and
+                $tok['stop_reason'] -eq 'TICK_LIMIT' -and [int]$tok['presentation_updates'] -gt 0) 'M5-01 diagnostic auto-completion summary exact 70 tics TICK_LIMIT'
+Add-Content -LiteralPath $diagEvidence -Value "AUTO title=[$title] client=[$client] summary=[$($outText -split "`r?`n" | Where-Object { $_ -like 'Summary:*' })]"
+
+# Case 2: pause/resume and manual close before 350 limit.
+$dw = Start-DiagWindowProcess -Count 350 -Tag 'pause_resume'
+$clickedPause = $false
+$clickedResume = $false
+$clickedClose = $false
+$boolPausedFreeze = $false
+$boolResumedAdvance = $false
+if ($dw.Hwnd -ne [IntPtr]::Zero) {
+    $deadline = (Get-Date).AddSeconds(2)
+    $ol = @(0, 0)
+    while ((Get-Date) -lt $deadline -and -not $dw.Process.HasExited) {
+        Start-Sleep -Milliseconds 30
+        $ol = Get-DiagOuterLevel $dw.Hwnd
+        if ($ol[1] -gt 0 -and $ol[0] -ge 4) { break }
+    }
+    $clickedPause = [W32DoomTic]::ClickButton($dw.Hwnd, 'Pause')
+    $deadline = (Get-Date).AddSeconds(1.5)
+    $pauseText = ''
+    while ((Get-Date) -lt $deadline -and -not $dw.Process.HasExited) {
+        Start-Sleep -Milliseconds 30
+        $pauseText = [W32DoomTic]::ChildTextByPrefix($dw.Hwnd, 'Paused:')
+        if ($pauseText -match 'yes') { break }
+    }
+    $pausedOL = Get-DiagOuterLevel $dw.Hwnd
+    $pausedPic = [W32DoomTic]::ChildTextByPrefix($dw.Hwnd, 'Picture update:')
+    Start-Sleep -Milliseconds 400
+    $deadline = (Get-Date).AddSeconds(1.0)
+    $pausedOL2 = $pausedOL
+    while ((Get-Date) -lt $deadline -and -not $dw.Process.HasExited) {
+        Start-Sleep -Milliseconds 30
+        $pausedOL2 = Get-DiagOuterLevel $dw.Hwnd
+        if ($pausedOL2[0] -ge ($pausedOL[0] + 4)) { break }
+    }
+    $pausedPic2 = [W32DoomTic]::ChildTextByPrefix($dw.Hwnd, 'Picture update:')
+    $boolPausedFreeze = ($pausedOL2[0] -ge ($pausedOL[0] + 3) -and
+                         $pausedOL2[1] -eq $pausedOL[1] -and
+                         $pausedPic2 -eq $pausedPic -and $pauseText -match 'yes')
+    $clickedResume = [W32DoomTic]::ClickButton($dw.Hwnd, 'Resume')
+    $deadline = (Get-Date).AddSeconds(1.5)
+    $resumeText = ''
+    $resumedOL = @(0, 0)
+    while ((Get-Date) -lt $deadline -and -not $dw.Process.HasExited) {
+        Start-Sleep -Milliseconds 30
+        $resumeText = [W32DoomTic]::ChildTextByPrefix($dw.Hwnd, 'Paused:')
+        $resumedOL = Get-DiagOuterLevel $dw.Hwnd
+        if ($resumeText -match 'no' -and $resumedOL[1] -gt $pausedOL[1]) { break }
+    }
+    $boolResumedAdvance = ($resumeText -match 'no' -and $resumedOL[1] -gt $pausedOL[1])
+    $clickedClose = [W32DoomTic]::ClickButton($dw.Hwnd, 'Close')
+    Add-Content -LiteralPath $diagEvidence -Value ("PAUSE_RESUME paused=[$($pausedOL -join '/')] after=[$($pausedOL2 -join '/')] pic=[$pausedPic] pic2=[$pausedPic2] resumed=[$($resumedOL -join '/')]")
+}
+$exited = Wait-DiagExit -Process $dw.Process -TimeoutMs 3000
+Test-Condition ($dw.Hwnd -ne [IntPtr]::Zero) 'M5-01 350-tic diagnostic window appeared'
+Test-Condition $clickedPause 'M5-01 native Pause button click posted'
+Test-Condition $boolPausedFreeze 'M5-01 paused outer tics continue while leveltime and picture stay frozen >=3 outer tics'
+Test-Condition $clickedResume 'M5-01 native Resume button click posted'
+Test-Condition $boolResumedAdvance 'M5-01 resume advances leveltime again'
+Test-Condition $clickedClose 'M5-01 native Close button click posted'
+Test-Condition $exited 'M5-01 manual Close exits before 350 limit'
+$outText = (Get-Content -LiteralPath $dw.OutFile -Raw -ErrorAction SilentlyContinue)
+if ($null -eq $outText) { $outText = '' }
+$tok = Get-TicSummaryTokens $outText
+$executed = [long]$tok['executed']; $paused = [long]$tok['paused']; $active = [long]$tok['active']; $leveltime = [long]$tok['leveltime']
+Test-Condition ($dw.Process.ExitCode -eq 0) 'M5-01 USER_QUIT diagnostic exits with 0'
+Test-Condition ($tok['stop_reason'] -eq 'USER_QUIT' -and $executed -lt 350 -and $executed -gt 0) 'M5-01 manual close reports USER_QUIT before target'
+Test-Condition ($paused -gt 0 -and $active -eq $leveltime -and ($active + $paused) -eq $executed) 'M5-01 pause/resume summary invariants active+paused=executed, active=leveltime'
+Test-Condition ($tok['picture_valid'] -eq '1' -and [long]$tok['picture_time'] -eq ($leveltime - 1)) 'M5-01 pause/resume summary picture_time=leveltime-1'
+Add-Content -LiteralPath $diagEvidence -Value "PAUSE_RESUME_FINAL summary=[$($outText -split "`r?`n" | Where-Object { $_ -like 'Summary:*' })]"
+
+# Case 3: close during pause without any forced tick.
+$dw = Start-DiagWindowProcess -Count 350 -Tag 'close_pause'
+$clickedPause = $false
+$clickedClose = $false
+$pausedOuter = 0
+$pausedLevel = 0
+if ($dw.Hwnd -ne [IntPtr]::Zero) {
+    $deadline = (Get-Date).AddSeconds(2)
+    $ol = @(0, 0)
+    while ((Get-Date) -lt $deadline -and -not $dw.Process.HasExited) {
+        Start-Sleep -Milliseconds 30
+        $ol = Get-DiagOuterLevel $dw.Hwnd
+        if ($ol[1] -gt 0 -and $ol[0] -ge 3) { break }
+    }
+    $clickedPause = [W32DoomTic]::ClickButton($dw.Hwnd, 'Pause')
+    $deadline = (Get-Date).AddSeconds(1.0)
+    while ((Get-Date) -lt $deadline -and -not $dw.Process.HasExited) {
+        Start-Sleep -Milliseconds 30
+        if ([W32DoomTic]::ChildTextByPrefix($dw.Hwnd, 'Paused:') -match 'yes') { break }
+    }
+    Start-Sleep -Milliseconds 200
+    $snap = Get-DiagOuterLevel $dw.Hwnd
+    $pausedOuter = $snap[0]
+    $pausedLevel = $snap[1]
+    $clickedClose = [W32DoomTic]::ClickButton($dw.Hwnd, 'Close')
+}
+$exited = Wait-DiagExit -Process $dw.Process -TimeoutMs 3000
+Test-Condition ($dw.Hwnd -ne [IntPtr]::Zero -and $clickedPause -and $clickedClose) 'M5-01 close-during-pause controls posted'
+Test-Condition $exited 'M5-01 close during pause exits promptly'
+$outText = (Get-Content -LiteralPath $dw.OutFile -Raw -ErrorAction SilentlyContinue)
+if ($null -eq $outText) { $outText = '' }
+$tok = Get-TicSummaryTokens $outText
+$executed = [long]$tok['executed']; $paused = [long]$tok['paused']; $active = [long]$tok['active']; $leveltime = [long]$tok['leveltime']
+Test-Condition ($dw.Process.ExitCode -eq 0 -and $tok['stop_reason'] -eq 'USER_QUIT' -and $executed -lt 350) 'M5-01 close during pause reports USER_QUIT exit 0'
+Test-Condition ($paused -gt 0 -and $active -eq $leveltime -and ($active + $paused) -eq $executed -and $leveltime -gt 0) 'M5-01 close during pause keeps active=paused-consistent accounting'
+Test-Condition ($executed -le ($pausedOuter + 4)) 'M5-01 close during pause shows no forced catch-up or large tick jump after close'
+Test-Condition ([long]$tok['picture_time'] -eq ($leveltime - 1)) 'M5-01 close during pause keeps frozen picture handoff valid'
+Add-Content -LiteralPath $diagEvidence -Value "CLOSE_PAUSE paused_snapshot=[$pausedOuter/$pausedLevel] summary=[$($outText -split "`r?`n" | Where-Object { $_ -like 'Summary:*' })]"
+Test-Condition (Test-Path -LiteralPath $diagEvidence -PathType Leaf) 'M5-01 diagnostic evidence log written under ignored build/'
 
 Write-Host ''
 if ($script:failures -ne 0) {

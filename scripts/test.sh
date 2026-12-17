@@ -3487,6 +3487,111 @@ check_case 'duplicate --leveltime exits with 2' 2 'duplicate' --iwad definitely-
 check_case '--leveltime with --show-walls exits with 2' 2 'valid only with' --iwad definitely-missing-doompb.wad --show-walls E1M1 --leveltime 8
 check_case '--leveltime without a mode exits with 2' 2 'valid only with' --leveltime 8
 
+printf '\n== M5-01 tic scheduler/loop suites ==\n'
+tic_test_bin="${REPO_ROOT}/build/DoomPB-TicSchedulerTests"
+tic_integration_bin="${REPO_ROOT}/build/DoomPB-M5TicIntegrationTests"
+tic_iwad_bin="${REPO_ROOT}/build/DoomPB-M5TicIwadTests"
+
+"${BUILD_SCRIPT}" --check --tic-test
+tic_unit_check_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${tic_unit_check_status}" -eq 0 ]; then
+    printf 'PASS: M5-01 tic unit syntax check passes\n'
+else
+    printf 'FAIL: M5-01 tic unit syntax check failed\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+"${BUILD_SCRIPT}" --tic-test
+tic_unit_output="$("${tic_test_bin}" 2>&1)"
+tic_unit_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${tic_unit_status}" -eq 0 ] && printf '%s\n' "${tic_unit_output}" | grep -Eq 'cases=48 assertions=[0-9]+ failures=0'; then
+    printf 'PASS: M5-01 TIC01-TIC48 unit suite runs 48 cases/0 failures\n'
+else
+    printf 'FAIL: M5-01 tic unit suite failed\n%s\n' "${tic_unit_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --check --tic-integration-test
+tic_integration_check_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${tic_integration_check_status}" -eq 0 ]; then
+    printf 'PASS: M5-01 tic integration syntax check passes\n'
+else
+    printf 'FAIL: M5-01 tic integration syntax check failed\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+"${BUILD_SCRIPT}" --tic-integration-test
+tic_integration_output="$("${tic_integration_bin}" 2>&1)"
+tic_integration_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${tic_integration_status}" -eq 0 ] && printf '%s\n' "${tic_integration_output}" | grep -Eq 'cases=4 assertions=[0-9]+ failures=0'; then
+    printf 'PASS: M5-01 TLI01-TLI04 integration suite runs 4 cases/0 failures\n'
+else
+    printf 'FAIL: M5-01 tic integration suite failed\n%s\n' "${tic_integration_output}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
+"${BUILD_SCRIPT}" --check --tic-iwad-test
+tic_iwad_check_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${tic_iwad_check_status}" -eq 0 ]; then
+    printf 'PASS: M5-01 owner tic replay syntax check passes\n'
+else
+    printf 'FAIL: M5-01 owner tic replay syntax check failed\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+"${BUILD_SCRIPT}" --tic-iwad-test
+if [ -z "${IWAD_PATH}" ] || [ ! -f "${IWAD_PATH}" ]; then
+    tic_iwad_no_path="$("${tic_iwad_bin}" 2>&1)"
+    tic_iwad_no_path_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${tic_iwad_no_path_status}" -eq 0 ] && printf '%s\n' "${tic_iwad_no_path}" | grep -q 'NOT RUN' &&
+       printf '%s\n' "${tic_iwad_no_path}" | grep -q 'cases=0 assertions=0 failures=0'; then
+        printf 'PASS: M5-01 optional owner tic replay reports NOT RUN without a path\n'
+    else
+        printf 'FAIL: M5-01 optional owner tic replay NOT RUN contract failed\n' >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+else
+    tic_iwad_output="$("${tic_iwad_bin}" "${IWAD_PATH}" 2>&1)"
+    tic_iwad_status=$?
+    CHECKS=$((CHECKS + 1))
+    if [ "${tic_iwad_status}" -eq 0 ] && printf '%s\n' "${tic_iwad_output}" | grep -Eq 'cases=2 assertions=[0-9]+ failures=0' &&
+       printf '%s\n' "${tic_iwad_output}" | grep -q 'ACTIVE cycles=13 texture=9 flat=4 skipped=9 global_lcm=96' &&
+       printf '%s\n' "${tic_iwad_output}" | grep -q 'IWAD size=12408292 md5=c4fe9fd920207691a9f493668e0a2083'; then
+        printf 'PASS: M5-01 TLR01-TLR02 owner replay runs 2 cases/0 failures\n'
+    else
+        printf 'FAIL: M5-01 owner tic replay failed\n%s\n' "${tic_iwad_output}" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+fi
+
+CHECKS=$((CHECKS + 1))
+if printf '%s\n' "${help_output}" | grep -q -- '--run-tics' &&
+   printf '%s\n' "${help_output}" | grep -q -- '--tic-window'; then
+    printf 'PASS: --help documents M5-01 --run-tics/--tic-window\n'
+else
+    printf 'FAIL: --help does not document M5-01 options\n' >&2
+    FAILURES=$((FAILURES + 1))
+fi
+check_case '--run-tics missing value exits with 2' 2 'requires a count' --run-tics
+check_case '--run-tics zero exits with 2' 2 'strict unsigned decimal' --run-tics 0
+check_case '--run-tics above max exits with 2' 2 'strict unsigned decimal' --run-tics 3501
+check_case '--tic-window without --run-tics exits with 2' 2 'valid only' --tic-window
+check_case '--run-tics with --leveltime exits with 2' 2 'standalone clock-only' --run-tics 1 --leveltime 0
+check_case '--run-tics with --iwad exits with 2' 2 'standalone clock-only' --run-tics 1 --iwad definitely-missing-doompb.wad
+m5_tic_out="$("${BIN}" --run-tics 1 2>&1)"
+m5_tic_status=$?
+CHECKS=$((CHECKS + 1))
+if [ "${m5_tic_status}" -eq 0 ] && printf '%s\n' "${m5_tic_out}" | grep -q 'stop_reason=TICK_LIMIT' &&
+   printf '%s\n' "${m5_tic_out}" | grep -q 'executed=1 leveltime=1'; then
+    printf 'PASS: --run-tics 1 headless exits 0 with TICK_LIMIT\n'
+else
+    printf 'FAIL: --run-tics 1 headless failed\n%s\n' "${m5_tic_out}" >&2
+    FAILURES=$((FAILURES + 1))
+fi
+
 printf '\n== M4-07 release suites ==\n'
 release_test_bin="${REPO_ROOT}/build/DoomPB-M4ReleaseTests"
 release_integration_bin="${REPO_ROOT}/build/DoomPB-M4ReleaseIntegrationTests"

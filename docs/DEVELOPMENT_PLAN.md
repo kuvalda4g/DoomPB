@@ -344,9 +344,12 @@ Owner IWAD unchanged 12,408,292 bytes/MD5
 **Основные модули:** `Planes.pbi`, `Sprites.pbi`, расширение `Draw.pbi` и `RenderMain.pbi`.
 
 **Текущий статус:** M4-01, M4-02, M4-03, M4-03a, M4-04, M4-05, M4-06 and
-M4-07 are complete in the working tree as a prepared v0.4.0 Windows x64 static
-renderer preview pending owner acceptance/commit/tag. This is not a playable
-game, runtime 35 Hz loop or Linux-verified build; M5 below is untouched. M4-04 is
+M4-07 were accepted by the owner and committed as the v0.4.0 Windows x64 static
+renderer preview baseline (HEAD `85b3c7c36c061dfd7f5d0a689143e5c8549ef815`,
+annotated tag `v0.4.0` peeled to that commit). This is not a playable game,
+runtime 35 Hz gameplay loop or Linux-verified build. M5-01 adds only the
+clock-only loop/timer diagnostic on top of this baseline in the working tree;
+M5-02+ remain untouched. M4-04 is
 a static single-player Ultra-Violence sprite preview, M4-05 adds a static settled
 ready-state first-person weapon PSprites overlay and diagnostic first-flash
 composite (not a gameplay tick/firing/animation/HUD/switch), M4-06 adds
@@ -491,6 +494,45 @@ full same-camera original-C comparison remain deferred/NOT LOCKED (M5+).
 ### M5 — Игровой цикл, ввод, движение (`v0.5.0`)
 
 **Основные модули:** `Timer.pbi`, `Input.pbi`, `Game.pbi`, `Player.pbi`, `Physics.pbi`, `Thinker.pbi`.
+
+**M5-01 status (Windows x64 PB 6.41, working tree):** the bounded clock-only
+diagnostic is implemented and tested; it is not gameplay and version remains
+`0.4.0`. New modules: `src/Core/TickScheduler.pbi` (pure integer rational 35 Hz
+logic / 60 Hz presentation cadence, checked signed64 domain
+`1<=rate<=1000`, `rate<=F<=10^12`, cap 8 admitted tics/pump, dropped
+wall-time opportunities with retained fractional phase, explicit rebase/reset,
+ceil deadline and bounded wait helpers), `src/Platform/Timer.pbi` (real Windows
+`QueryPerformanceFrequency`/`QueryPerformanceCounter` with checked nonnegative
+signed64 samples and separate observed granularity; non-Windows fail-closed),
+`src/Game/GameClock.pbi` (separate `gametic`/signed32 `leveltime`, pause parity
+applied once at next admitted outer tic, paused outer tics do not advance
+leveltime/picture, quit-before-admission, pre-increment picture update handoff,
+level reset/session reset and canonical LE FNV hash), `src/Game/PicAnimBridge.pbi`
+(bridge to accepted M4-06 snapshot APIs), `src/Game/GameLoop.pbi` (reusable
+orchestrator with injectable clock/observer/event pump/tick trace, independent
+presentation observer, terminal-unused vs dropped/unexecuted accounting,
+bounded wait and no per-tic allocation), `src/Core/RunTicsParse.pbi` (strict CLI
+parser), `src/Platform/TicWindow.pbi` (separate native 480x240 diagnostic
+window with Pause/Resume/Close; `Video.pbi` unchanged) and CLI
+`DoomPB --run-tics <1..3500> [--tic-window]` (headless requires no IWAD, no
+GUI/world rendering; rejects incompatible options). Independent Python integer
+oracle `scripts/gen_tic_scheduler_golden.py` produces
+`tests/fixtures/m5_tic_scheduler_golden.pbi` (11 scenarios/218 rows; twice
+byte-identical SHA256
+`00E5424981A6898A303F072603D1AC3EAF1D67CF5E7FB3DC2BF46056F8538B5C`). Actual
+Windows verification: TIC01-TIC48 48 cases/379 assertions/0 failures;
+TLI01-TLI04 4/161/0; owner TLR01-TLR02 2/44/0 (independent raw 13 cycles = 9
+texture/4 flat, 9 skipped, LCM 96); full `scripts/test.ps1` 531/531 checks
+without IWAD and 693/693 with owner IWAD, both exit 0; aggregate executable results
+1,219 cases/9,532 assertions/0 failures without IWAD and
+1,441/19,181/0 with owner IWAD; all prior frozen M1-M4 fixtures/hashes and five
+sweeps 288+288+288+576+576 = 2016 configurations preserved; real headless QPC
+35/35/70 repeats exact and real 480x240 diagnostic window automatic-completion,
+Pause/Resume freeze/advance and Close USER_QUIT tests passed. No `ticcmd_t`,
+`maketic`, input, player, movement, physics, thinkers, doors, HUD, audio,
+continuous map rendering or runtime world loop exists. Linux x64 runtime NOT
+RUN; Bash scripts syntax-only under Git Bash. M5-02 through M5-08 below remain
+unchecked/unimplemented.
 
 - [ ] Реализовать главный цикл: независимый системный frame timing и ровно 35 logic tics/с.
 - [ ] Добавить клавиатуру, мышь, поворот, движение, бег и действие Use.

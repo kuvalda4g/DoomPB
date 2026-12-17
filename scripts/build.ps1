@@ -40,6 +40,10 @@
     (optional RR01-RR05 owner replay) and -RendererSweepIwadTest (optional
     36-map x 8-heading headless owner sweep).
 
+    M5-01 clock/loop targets are -TicTest (TIC01-TIC48 unit suite),
+    -TicIntegrationTest (TLI01-TLI04 synthetic integration) and -TicIwadTest
+    (optional TLR01-TLR02 owner mapping replay).
+
     M4-07 release targets are -ReleaseTest (MR4-01..MR4-40 unit suite),
     -ReleaseIntegrationTest (MRI01..MRI04 synthetic integration),
     -ReleaseIwadTest (optional MRR01..MRR06 owner replay),
@@ -370,6 +374,9 @@ param(
     [switch]$ReleaseIwadTest,
     [switch]$CameraSweepIwadTest,
     [switch]$ReleaseBenchmark,
+    [switch]$TicTest,
+    [switch]$TicIntegrationTest,
+    [switch]$TicIwadTest,
     [string]$CompilerPath = ''
 )
 
@@ -441,12 +448,24 @@ if ($ReleaseIntegrationTest) { $selectedTargets++ }
 if ($ReleaseIwadTest) { $selectedTargets++ }
 if ($CameraSweepIwadTest) { $selectedTargets++ }
 if ($ReleaseBenchmark) { $selectedTargets++ }
+if ($TicTest) { $selectedTargets++ }
+if ($TicIntegrationTest) { $selectedTargets++ }
+if ($TicIwadTest) { $selectedTargets++ }
 if ($selectedTargets -gt 1) {
     Write-Host 'error: test targets select different programs; choose one.' -ForegroundColor Red
     exit 1
 }
 
-if ($ReleaseTest) {
+if ($TicTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\unit\tic_scheduler_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-TicSchedulerTests.exe'
+} elseif ($TicIntegrationTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m5_tic_integration_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M5TicIntegrationTests.exe'
+} elseif ($TicIwadTest) {
+    $sourceFile = Join-Path $repoRoot 'tests\integration\m5_tic_iwad_tests.pb'
+    $outputFile = Join-Path $buildDir 'DoomPB-M5TicIwadTests.exe'
+} elseif ($ReleaseTest) {
     $sourceFile = Join-Path $repoRoot 'tests\unit\renderer_release_tests.pb'
     $outputFile = Join-Path $buildDir 'DoomPB-M4ReleaseTests.exe'
 } elseif ($ReleaseIntegrationTest) {

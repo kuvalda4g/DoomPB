@@ -14,6 +14,12 @@ XIncludeFile "Core/Endian.pbi"
 XIncludeFile "Core/Fixed.pbi"
 XIncludeFile "Core/Angle.pbi"
 XIncludeFile "Core/TrigTables.pbi"
+XIncludeFile "Core/RunTicsParse.pbi"
+XIncludeFile "Core/TickScheduler.pbi"
+XIncludeFile "Platform/Timer.pbi"
+XIncludeFile "Game/GameClock.pbi"
+XIncludeFile "Game/GameLoop.pbi"
+XIncludeFile "Platform/TicWindow.pbi"
 XIncludeFile "Renderer/Geometry.pbi"
 XIncludeFile "Renderer/Camera.pbi"
 XIncludeFile "Renderer/BSP.pbi"
@@ -123,6 +129,7 @@ Procedure PrintHelp()
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-sprites <ExMy>")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-weapon <ExMy> [--weapon <name>] [--weapon-flash]")
   PrintN("  " + #DoomPB_Name + " --iwad <path> --show-planes E1M1 [--leveltime <ticks>]")
+  PrintN("  " + #DoomPB_Name + " --run-tics <count> [--tic-window]")
   PrintN("")
   PrintN("Options:")
   PrintN("  -h, --help       Show this help and exit")
@@ -175,6 +182,15 @@ Procedure PrintHelp()
   PrintN("                     write exactly 64,000 raw row-major palette index bytes")
   PrintN("                     (no header/palette/RGB) to a new file and exit without")
   PrintN("                     opening a window; never overwrites an existing path")
+  PrintN("      --run-tics <count>")
+  PrintN("                     M5-01 standalone clock-only diagnostic: run a real")
+  PrintN("                     monotonic 35 Hz outer-tic loop for exactly 1..3500 outer")
+  PrintN("                     tics (strict unsigned decimal), then print a summary")
+  PrintN("                     and exit; requires no IWAD and opens no window by default")
+  PrintN("      --tic-window")
+  PrintN("                     Optional modifier for --run-tics: open the native 480x240")
+  PrintN("                     diagnostic text window with Pause/Resume/Close controls")
+  PrintN("                     (diagnostic UI only; not a map or gameplay window)")
   PrintN("")
   PrintN("Without options " + #DoomPB_Name + " prints its bootstrap status and exits.")
   PrintN("WAD metadata, named lookup, TITLEPIC presentation, M3-05 wall-only")
@@ -190,7 +206,9 @@ Procedure PrintHelp()
   PrintN("texture/flat picture translation at an explicit leveltime. Animation, AI,")
   PrintN("weapon firing, ammo, inventory, switching, HUD and gameplay remain unimplemented.")
   PrintN("Payload bytes are exposed only through the WAD API, not through this CLI.")
-  PrintN("Gameplay is not implemented yet.")
+  PrintN("M5-01 adds the standalone --run-tics clock-only diagnostic and reusable")
+  PrintN("35 Hz scheduler; gameplay, input, movement, thinkers, HUD and audio remain")
+  PrintN("unimplemented.")
   PrintN("No game data is read unless --iwad is supplied.")
 EndProcedure
 
@@ -205,6 +223,7 @@ Procedure PrintBootstrapStatus()
   PrintN("'--map-info <ExMy>', '--show-walls <ExMy>', '--show-textured-walls <ExMy>',")
   PrintN("'--show-planes <ExMy>', '--show-sky <ExMy>', '--show-masked <ExMy>',")
   PrintN("'--show-sprites <ExMy>' or '--show-weapon <ExMy>'.")
+  PrintN("Use '--run-tics <count> [--tic-window]' for the M5-01 clock-only diagnostic.")
   PrintN("A legally obtained DOOM.WAD is required for game data, never for this build itself.")
 EndProcedure
 
@@ -2315,6 +2334,274 @@ Procedure.i ShowWeapon(Path.s, MapName.s, WeaponId.i, FlashEnabled.i,
                                  WeaponId, FlashEnabled, LevelTimeEnabled, LevelTime, FrameOutPath)
 EndProcedure
 
+; ---------------------------------------------------------------------------
+; M5-01 clock-only diagnostic mode (no WAD, no framebuffer, no world rendering)
+; ---------------------------------------------------------------------------
+
+Structure RunTicsClockContext
+  Clock.MonotonicClock
+  FirstCounter.q
+  LastCounter.q
+  Samples.q
+EndStructure
+
+Procedure.i RunTicsClockRead(*Ctx.RunTicsClockContext, *OutCounter.Quad)
+  Protected value.q = 0
+
+  If TimerReadSample(@*Ctx\Clock, @value) = #False
+    ProcedureReturn #False
+  EndIf
+  If *Ctx\Samples = 0
+    *Ctx\FirstCounter = value
+  EndIf
+  *Ctx\LastCounter = value
+  *Ctx\Samples + 1
+  *OutCounter\q = value
+  ProcedureReturn #True
+EndProcedure
+
+Procedure.i RunTicsObserver(*Win.TicWindow, *Snapshot.GameLoopSnapshot)
+  ProcedureReturn TicWindowObserver(*Win, *Snapshot)
+EndProcedure
+
+Procedure.i RunTicsEventPump(*Win.TicWindow, WaitMs.l, *OutPause.Long, *OutQuit.Long)
+  ProcedureReturn TicWindowEventPump(*Win, WaitMs, *OutPause, *OutQuit)
+EndProcedure
+
+Procedure.s RunTicsHex64(Value.q)
+  Protected text.s = ""
+  Protected i.i
+  Protected nibble.i
+  Protected digit.i
+
+  For i = 15 To 0 Step -1
+    nibble = (Value >> (i * 4)) & $F
+    If nibble < 10
+      digit = nibble + 48
+    Else
+      digit = nibble + 55
+    EndIf
+    text + Chr(digit)
+  Next
+  ProcedureReturn text
+EndProcedure
+
+Procedure.s RunTicsStopReasonName(Reason.l)
+  Select Reason
+    Case #GAMELOOP_StopTickLimit : ProcedureReturn "TICK_LIMIT"
+    Case #GAMELOOP_StopUserQuit : ProcedureReturn "USER_QUIT"
+    Case #GAMELOOP_StopError : ProcedureReturn "ERROR"
+  EndSelect
+  ProcedureReturn "NONE"
+EndProcedure
+
+Procedure.q RunTicsUnitsToMicroseconds(Value.q, Frequency.q, *Valid.Long)
+  Protected whole.q
+  Protected rem.q
+  Protected wholeUS.q
+  Protected remProduct.q
+  Protected remUS.q
+  Protected resultUS.q
+
+  *Valid\l = 0
+  If Value < 0 Or Frequency <= 0
+    ProcedureReturn 0
+  EndIf
+  whole = Value / Frequency
+  rem = Value % Frequency
+  If whole > 9223372036854775807 / 1000000
+    ProcedureReturn 0
+  EndIf
+  wholeUS = whole * 1000000
+  If rem > 9223372036854775807 / 1000000
+    ProcedureReturn 0
+  EndIf
+  remProduct = rem * 1000000
+  remUS = remProduct / Frequency
+  If remProduct % Frequency <> 0
+    remUS + 1
+  EndIf
+  If wholeUS > 9223372036854775807 - remUS
+    ProcedureReturn 0
+  EndIf
+  resultUS = wholeUS + remUS
+  *Valid\l = 1
+  ProcedureReturn resultUS
+EndProcedure
+
+Procedure.i RunTicsDiagnostic(Requested.q, UseWindow.i)
+  Protected clock.MonotonicClock
+  Protected loop.GameLoop
+  Protected win.TicWindow
+  Protected clockCtx.RunTicsClockContext
+  Protected winCreated.i = #False
+  Protected loopReady.i = #False
+  Protected ran.i = #False
+  Protected minDelta.q = 0
+  Protected maxDelta.q = 0
+  Protected positiveSamples.l = 0
+  Protected granularityOk.i = #False
+  Protected unitsUSValid.l = 0
+  Protected minUS.q = 0
+  Protected elapsedUnits.q = 0
+  Protected elapsedUS.q = 0
+  Protected elapsedUSValid.l = 0
+  Protected frequency.q = 0
+  Protected waitMode.i
+  Protected observerProc.i = 0
+  Protected eventPumpProc.i = 0
+  Protected windowData.i = 0
+  Protected exitCode.i = #DoomPB_ExitFailure
+  Protected stopReason.l = 0
+  Protected stateHash.q = 0
+  Protected stateHashOk.i = #False
+  Protected errorText.s = ""
+
+  If TimerInit(@clockCtx\Clock) = #False
+    PrintN(#DoomPB_Name + ": " + TimerLastError())
+    ProcedureReturn #DoomPB_ExitFailure
+  EndIf
+  frequency = clockCtx\Clock\Frequency
+  granularityOk = TimerMeasureGranularity(@clockCtx\Clock, 4, @minDelta, @maxDelta, @positiveSamples)
+  If granularityOk
+    minUS = RunTicsUnitsToMicroseconds(minDelta, frequency, @unitsUSValid)
+  EndIf
+
+  clockCtx\FirstCounter = 0
+  clockCtx\LastCounter = 0
+  clockCtx\Samples = 0
+  waitMode = #GAMELOOP_WaitDelay1
+  If UseWindow <> 0
+    waitMode = #GAMELOOP_WaitEventPump
+    observerProc = @RunTicsObserver()
+    eventPumpProc = @RunTicsEventPump()
+    windowData = @win
+  EndIf
+  If GameLoopInit(@loop, Requested, frequency, Bool(UseWindow <> 0), waitMode,
+                  @RunTicsClockRead(), @clockCtx,
+                  observerProc, windowData,
+                  eventPumpProc, windowData, 0, 0) = #False
+    errorText = GameLoopLastError()
+  Else
+    loopReady = #True
+    If UseWindow <> 0
+      If TicWindowCreate(@win, @loop\Clock) = #False
+        errorText = TicWindowLastError()
+      Else
+        winCreated = #True
+      EndIf
+    EndIf
+  EndIf
+
+  If errorText = ""
+    ; First clock sample inside GameLoopRun establishes the timing epoch after
+    ; window creation has completed.
+    ran = GameLoopRun(@loop)
+    stopReason = loop\StopReason
+    If ran = #False
+      errorText = GameLoopLastError()
+    EndIf
+  EndIf
+
+  If winCreated
+    TicWindowReset(@win)
+    winCreated = #False
+  EndIf
+
+  If clockCtx\Samples >= 2 And clockCtx\LastCounter >= clockCtx\FirstCounter
+    elapsedUnits = clockCtx\LastCounter - clockCtx\FirstCounter
+    elapsedUS = RunTicsUnitsToMicroseconds(elapsedUnits, frequency, @elapsedUSValid)
+  EndIf
+  If loopReady
+    stateHashOk = GameClockStateHash(@loop\Clock, @stateHash)
+  EndIf
+
+  If errorText <> ""
+    PrintN(#DoomPB_Name + ": " + errorText)
+  EndIf
+
+  PrintN(#DoomPB_Name + " " + #DoomPB_Version)
+  PrintN("Mode: clock-only (M5-01 diagnostic; no player/mobj/world rendering)")
+  PrintN("Clock backend: " + TimerBackendName(@clockCtx\Clock))
+  PrintN("Clock frequency: " + Str(frequency) + " ticks/s")
+  If granularityOk
+    PrintN("Timer granularity observed: intervals=" + Str(positiveSamples) +
+           " min_units=" + Str(minDelta) + " max_units=" + Str(maxDelta) +
+           " approx_min_us=" + Str(minUS))
+  Else
+    PrintN("Timer granularity observed: measurement failed: " + TimerLastError())
+  EndIf
+  PrintN("Rate: 35 logic Hz, 60 presentation Hz")
+  PrintN("Requested outer tics: " + Str(Requested))
+  If loopReady
+    PrintN("Executed outer tics: " + Str(loop\ExecutedTotal) + " (gametic " + Str(loop\Clock\GameTic) + ")")
+    PrintN("Active tics: " + Str(loop\Clock\ActiveTics) + ", paused tics: " + Str(loop\Clock\PausedTics))
+    PrintN("Level time: " + Str(loop\Clock\LevelTime))
+    PrintN("Picture update: valid=" + Str(loop\Clock\PictureUpdateValid) +
+           " time=" + Str(loop\Clock\PictureUpdateTime))
+    PrintN("Paused state: " + Str(loop\Clock\Paused) +
+           ", pending pause parity: " + Str(loop\Clock\PausePendingParity) +
+           ", quit pending: " + Str(loop\Clock\QuitPending))
+    PrintN("Raw due wall-time tics: " + Str(loop\Logic\RawDueTotal) +
+           ", admitted: " + Str(loop\Logic\AdmittedTotal) +
+           ", dropped: " + Str(loop\Logic\DroppedTotal) +
+           ", drop events: " + Str(loop\Logic\DropEvents))
+    PrintN("Max batch: " + Str(loop\Logic\MaxAdmitted) +
+           ", terminal-unused tics: " + Str(loop\TerminalUnusedTotal) +
+           ", unexecuted plan tics: " + Str(loop\UnexecutedTotal))
+    PrintN("Sample failures: " + Str(loop\SampleFailures) +
+           ", pumps: " + Str(loop\Logic\PumpCount) +
+           ", wait iterations: " + Str(loop\WaitIterations))
+    PrintN("Logic final phase: " + Str(loop\Logic\Phase) + " / " + Str(loop\Logic\Frequency))
+    PrintN("Presentation updates: " + Str(loop\PresentationUpdates) +
+           ", opportunities: " + Str(loop\PresentationOpportunities) +
+           ", coalesced: " + Str(loop\CoalescedPresentation))
+    PrintN("Presentation final phase: " + Str(loop\Presentation\Phase) +
+           " / " + Str(loop\Presentation\Frequency))
+    PrintN("Elapsed counter units: " + Str(elapsedUnits) +
+           " (frequency " + Str(frequency) + ", approx_us " + Str(elapsedUS) +
+           ", us_valid " + Str(elapsedUSValid) + ")")
+    PrintN("Stop reason: " + RunTicsStopReasonName(stopReason) +
+           ", failure stage: " + GameLoopStageName(loop\FailureStage))
+    PrintN("State hash (FNV-1a64 canonical): " + RunTicsHex64(stateHash) +
+           " (valid " + Str(stateHashOk) + ")")
+    PrintN("Summary: mode=clock-only rate=35 requested=" + Str(Requested) +
+           " executed=" + Str(loop\ExecutedTotal) +
+           " gametic=" + Str(loop\Clock\GameTic) +
+           " active=" + Str(loop\Clock\ActiveTics) +
+           " paused=" + Str(loop\Clock\PausedTics) +
+           " leveltime=" + Str(loop\Clock\LevelTime) +
+           " picture_valid=" + Str(loop\Clock\PictureUpdateValid) +
+           " picture_time=" + Str(loop\Clock\PictureUpdateTime) +
+           " raw_due=" + Str(loop\Logic\RawDueTotal) +
+           " admitted=" + Str(loop\Logic\AdmittedTotal) +
+           " dropped=" + Str(loop\Logic\DroppedTotal) +
+           " max_batch=" + Str(loop\Logic\MaxAdmitted) +
+           " terminal_unused=" + Str(loop\TerminalUnusedTotal) +
+           " unexecuted=" + Str(loop\UnexecutedTotal) +
+           " pumps=" + Str(loop\Logic\PumpCount) +
+           " presentation_updates=" + Str(loop\PresentationUpdates) +
+           " coalesced=" + Str(loop\CoalescedPresentation) +
+           " elapsed_units=" + Str(elapsedUnits) +
+           " frequency=" + Str(frequency) +
+           " stop_reason=" + RunTicsStopReasonName(stopReason))
+  Else
+    PrintN("Summary: mode=clock-only rate=35 requested=" + Str(Requested) +
+           " executed=0 stop_reason=ERROR")
+  EndIf
+  If stopReason = #GAMELOOP_StopError Or errorText <> ""
+    exitCode = #DoomPB_ExitFailure
+  ElseIf stopReason = #GAMELOOP_StopTickLimit Or stopReason = #GAMELOOP_StopUserQuit
+    exitCode = #DoomPB_ExitOk
+  EndIf
+
+  If loopReady
+    GameLoopReset(@loop)
+  EndIf
+  TimerReset(@clockCtx\Clock)
+  ProcedureReturn exitCode
+EndProcedure
+
 Define argumentCount.i
 Define argument.s
 Define exitCode.i = #DoomPB_ExitOk
@@ -2347,6 +2634,9 @@ Define levelTimeSeen.i = #False
 Define levelTimeValue.l = 0
 Define frameOutSeen.i = #False
 Define framePath.s = ""
+Define runTicsSeen.i = #False
+Define runTicsCount.q = 0
+Define ticWindow.i = #False
 Define sawIwad.i = #False
 Define index.i
 Define parseError.s = ""
@@ -2412,6 +2702,12 @@ ElseIf argumentCount = 1
       exitCode = #DoomPB_ExitUsage
     Case "--frame-out"
       PrintUsageError("'--frame-out' requires a path and one of the seven map renderer modes.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--run-tics"
+      PrintUsageError("'--run-tics' requires a count in 1..3500.")
+      exitCode = #DoomPB_ExitUsage
+    Case "--tic-window"
+      PrintUsageError("'--tic-window' requires '--run-tics <count>'.")
       exitCode = #DoomPB_ExitUsage
     Default
       PrintUsageError("unknown option '" + argument + "'.")
@@ -2627,6 +2923,25 @@ Else
             frameOutSeen = #True
           EndIf
         EndIf
+      Case "--run-tics"
+        If runTicsSeen
+          parseError = "duplicate '--run-tics' option."
+        ElseIf index + 1 >= argumentCount
+          parseError = "'--run-tics' requires a count in 1..3500."
+        Else
+          index + 1
+          If ParseRunTicsCount(ProgramParameter(index), @runTicsCount) = #False
+            parseError = "'--run-tics' requires a strict unsigned decimal integer in 1..3500."
+          Else
+            runTicsSeen = #True
+          EndIf
+        EndIf
+      Case "--tic-window"
+        If ticWindow
+          parseError = "duplicate '--tic-window' option."
+        Else
+          ticWindow = #True
+        EndIf
       Default
         parseError = "unknown option '" + argument + "'."
     EndSelect
@@ -2635,6 +2950,15 @@ Else
 
   If parseError <> ""
     PrintUsageError(parseError)
+    exitCode = #DoomPB_ExitUsage
+  ElseIf ticWindow And runTicsSeen = 0
+    PrintUsageError("'--tic-window' is valid only with '--run-tics <count>'.")
+    exitCode = #DoomPB_ExitUsage
+  ElseIf runTicsSeen And (sawIwad Or dumpInfo Or lumpInfo Or showTitle Or mapInfo Or
+                           showWalls Or showTexturedWalls Or showPlanes Or showSky Or
+                           showMasked Or showSprites Or showWeapon Or levelTimeSeen Or
+                           frameOutSeen Or weaponOptionSeen Or weaponFlash)
+    PrintUsageError("'--run-tics' is a standalone clock-only mode and cannot be combined with --iwad, metadata/renderer modes, --leveltime, --frame-out or weapon options.")
     exitCode = #DoomPB_ExitUsage
   ElseIf (weaponOptionSeen Or weaponFlash) And showWeapon = 0
     PrintUsageError("'--weapon' and '--weapon-flash' require '--show-weapon <ExMy>'.")
@@ -2651,6 +2975,11 @@ Else
     exitCode = #DoomPB_ExitUsage
   ElseIf frameOutSeen And (showWalls = 0 And showTexturedWalls = 0 And showPlanes = 0 And showSky = 0 And showMasked = 0 And showSprites = 0 And showWeapon = 0)
     PrintUsageError("'--frame-out' is valid only with one of the seven map renderer modes ('--show-walls', '--show-textured-walls', '--show-planes', '--show-sky', '--show-masked', '--show-sprites' or '--show-weapon'); it is not valid with metadata commands or '--show-title'.")
+    exitCode = #DoomPB_ExitUsage
+  ElseIf runTicsSeen
+    exitCode = RunTicsDiagnostic(runTicsCount, ticWindow)
+  ElseIf ticWindow
+    PrintUsageError("'--tic-window' is valid only with '--run-tics <count>'.")
     exitCode = #DoomPB_ExitUsage
   ElseIf dumpInfo And sawIwad
     exitCode = DumpWadInfo(wadPath)

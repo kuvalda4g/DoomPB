@@ -3,6 +3,178 @@
 All notable changes to DoomPB are recorded here. The project is licensed under
 GPL-2.0-only; commercial Doom game data is never included.
 
+## [Unreleased] - M5-01 clock-only loop, monotonic timer & deterministic tics (working tree, version unchanged 0.4.0)
+
+M5-01 adds a bounded, single-threaded, single-player **clock/loop diagnostic**
+and reusable deterministic tic core on top of the owner-accepted v0.4.0 static
+renderer baseline. It is not a playable game, not M5-02+, and adds no player,
+mobj, thinkers, `ticcmd_t`/`G_BuildTiccmd`, `maketic`, input, movement,
+collision, doors, HUD, audio or continuous world rendering. Application version
+remains `0.4.0`; no existing tag is moved; no commit/tag/staging/push was
+performed by the implementation agent.
+
+### Added
+
+- `src/Core/TickScheduler.pbi`: pure integer-only exact rational fixed-timestep
+  scheduler (35 Hz logic / 60 Hz independent presentation reuse). Formula
+  `whole=delta/F`, `u=phase+(delta%F)*R`, `rawDue=whole*R+u/F`, `newPhase=u%F`;
+  checked signed-64 domain `1<=rate<=1000`, `rate<=F<=10^12`, nonnegative
+  counters/samples; checked cumulative due/admitted/dropped/pump/drop-event and
+  wait-conversion arithmetic; transactional rejection leaves state untouched;
+  first sample establishes baseline with zero tics; cap 8 admitted logic tics
+  per pump with `dropped` excess and no deferred whole-tic backlog; fractional
+  remainder retained; `TickSchedulerLimitPlan` separates `terminalUnused` from
+  dropped; `TickSchedulerRebase` discards phase/loading time while preserving
+  cumulative accounting; idempotent reset/reinit; `NextDueDelay` ceil and
+  bounded positive `WaitMilliseconds`.
+- `src/Platform/Timer.pbi`: real Windows monotonic backend through
+  `QueryPerformanceFrequency` once and `QueryPerformanceCounter` per sample
+  (checked success/nonnegative signed64 output, no hardcoded frequency, no
+  wall-clock/float); `TimerMeasureGranularity` reports observed positive sample
+  spacing separately; non-Windows fail-closed compile-safe adapter with clear
+  diagnostic; idempotent reset.
+- `src/Game/GameClock.pbi`: validated numeric outer-tic clock state separating
+  `GameTic.q` from signed32 `LevelTime.l`; pause pending parity applied once at
+  the next admitted outer tic; paused outer tics advance gametic only; quit
+  before admission returns without mutation; pre-increment picture update
+  valid/time handoff matching `P_Ticker`/`P_UpdateSpecials` ordering; level
+  reset preserving gametic/lifetime/session identity and clearing level/picture/
+  paused/pending controls; full session reset; canonical explicit little-endian
+  FNV-1a64 `GameClockStateHash` (no raw struct hash).
+- `src/Game/PicAnimBridge.pbi`: allocation-free config bridge from
+  `PictureUpdateValid/Time` to accepted M4-06 `PicAnimConfigInit`/
+  `PicAnimFrameBuild`; invalid/not-yet-updated level -> disabled identity,
+  first active tic -> enabled t=0; no texture/cache work in the clock loop.
+- `src/Game/GameLoop.pbi`: reusable production loop orchestrator with injectable
+  monotonic clock read, presentation observer, bounded event pump and optional
+  tick-trace callbacks for deterministic tests; per-pump event pump -> clock
+  sample -> rational plan -> target-limited admitted tics -> independent 60 Hz
+  observer at most one update/pump -> bounded wait/yield; honest `TICK_LIMIT`/
+  `USER_QUIT`/`ERROR` stop reasons, failure stage and committed-prefix/
+  `unexecuted` accounting; no per-tic heap allocation/string formatting/busy
+  spin in normal path.
+- `src/Core/RunTicsParse.pbi`: strict unsigned decimal `--run-tics` parser for
+  1..3500 (leading zeros accepted, guarded accumulation before multiply, rejects
+  empty/sign/space/fraction/junk/zero/overflow/above max).
+- `src/Platform/TicWindow.pbi`: separate native 480x240 client diagnostic window
+  titled `DoomPB 0.4.0 - M5-01 tic loop diagnostic` using PB TextGadget/
+  ButtonGadget with Pause/Resume/Close; max 64 events drained per pump, bounded
+  `WaitWindowEvent(timeout)` GUI wait, pending pause toggles, close honored
+  before further tic admission, automatic target close and idempotent cleanup.
+  `Video.pbi` and all static renderer modules are unchanged.
+- `DoomPB --run-tics <count> [--tic-window]` standalone CLI mode (no IWAD/GUI/
+  framebuffer/world rendering in headless; rejects `--iwad`, metadata/renderer
+  modes, `--leveltime`, `--frame-out`, weapon options) with stable detailed
+  counters and machine-readable `Summary:` line, stop reason, clock backend,
+  frequency, observed granularity and canonical state hash.
+- `scripts/gen_tic_scheduler_golden.py` independent integer-only Python oracle
+  (arbitrary-precision `divmod(phase+delta*rate, frequency)`, no production
+  import/float) and generated tracked numeric fixture
+  `tests/fixtures/m5_tic_scheduler_golden.pbi` (11 scenarios / 218 rows;
+  regeneration twice byte-identical; fixture SHA256
+  `00E5424981A6898A303F072603D1AC3EAF1D67CF5E7FB3DC2BF46056F8538B5C`,
+  generator SHA256
+  `D75B421B19DD7DAE6E5537C62305D11E0D9D73BDEF6AB0A307CE3B49870BD0D4`).
+- `tests/unit/tic_scheduler_tests.pb` TIC01-TIC48 (48 cases / 379 assertions /
+  0 failures); `tests/integration/m5_tic_integration_tests.pb` TLI01-TLI04
+  (4 cases / 161 assertions / 0 failures); optional
+  `tests/integration/m5_tic_iwad_tests.pb` TLR01-TLR02 (owner 2 cases / 44
+  assertions / 0 failures; no-arg NOT RUN 0/0 exit 0; invalid path exit 1).
+- Build/test selectors `-TicTest`, `-TicIntegrationTest`, `-TicIwadTest` and
+  Bash `--tic-test`, `--tic-integration-test`, `--tic-iwad-test`.
+
+### Verified (Windows x64, PureBasic 6.41)
+
+- TIC01-TIC48: 48 cases / 379 assertions / 0 failures, including constants,
+  arbitrary epoch/boundary ±1 units, F=35 small frequency, F=1,000,003
+  nonintegral phase/carry, 30/60/144/240 Hz partitions, irregular partition,
+  60-second 2100-tic virtual run, 1-hour virtual accounting, cap8/drop27/phase
+  retention, terminal-unused vs dropped, all invalid/magic/overflow transactional
+  rejections, near-INT64_MAX epoch, wait ceil/bound, independent presentation
+  coalescing, pause parity/before-first/after-active/resume/quit, level reset,
+  signed32 leveltime max, outer counter overflow, 48/48 ID coverage, fixture
+  per-row replay, identical per-tic trace across schedules, parser strictness
+  and repeated A-B-A session/reset idempotence.
+- TLI01-TLI04: 4 cases / 161 assertions / 0 failures. Real GameLoop fake-clock
+  schedules at 30/60/144/240 Hz and irregular partitions for 10 virtual seconds
+  all execute 350 outer tics with identical per-tic canonical state trace and
+  digest; pause/resume controls at tic boundaries match an independent oracle
+  (active 245 / paused 105 after three pause intervals, leveltime 245, picture
+  244); nonzero epoch F=1,000,003 reaches 40 tics with exact phase; observer
+  on/off has no effect on logic state; real M4 PicAnim bridge matches all
+  independently generated golden arrays at t0/7/8/15/16/23/24, disabled identity
+  at paused-before-first, t8 hold during pause, t17 after resume with first
+  resumed picture time 9, level-reset identity, 30/144 Hz equivalence, variant0/
+  variant2 reopen with reset release; failure seams keep committed prefix,
+  25-cycle success/failure/reset determinism; fixture replay for stall_drop
+  (raw38 = executed11 + dropped27 + unused0), terminal_and_drop (raw35 = 3 + 27
+  + 5), presentation coalescing 60 opportunities -> 1 update + 59 coalesced,
+  near-INT64_MAX success and backward-sample rejection.
+- Owner TLR01-TLR02: 2 cases / 44 assertions / 0 failures; independent raw
+  `TEXTURE1`/`TEXTURE2`/flat namespace audit and literal 22-row table resolved
+  owner 13 active cycles (9 texture / 4 flat), 9 skipped, global LCM 96; all
+  active/nonactive catalog entries match raw formula at times
+  0/7/8/15/16/23/24/95/96 and 96-period table hash; paused-before-first identity,
+  pause holds t8 for 5 outer tics, resume reaches t17 without catch-up; 30/144 Hz
+  controlled cadences produce identical state/table hash; level reset and
+  explicit rebase identity/accounting; close/reopen owner IWAD reproduces table
+  hash; IWAD 12,408,292 bytes MD5 `c4fe9fd920207691a9f493668e0a2083` read-only
+  unchanged; no map lump loaded/mutated.
+- Real Windows headless QPC runs: frequency 10,000,000 ticks/s; observed minimum
+  positive sample spacing ~1.5-2.0 ms (reported separately from frequency);
+  35/35 repeats and 70/70 repeats exited 0 with exact active/level/picture
+  `35/35/34` and `70/70/69`, `dropped=0`, `max_batch=1`, `terminal_unused=0`,
+  `unexecuted=0`, `raw_due=executed`, elapsed >= ceil(N*F/35). Strict CLI parser
+  matrix (missing/empty/zero/sign/space/fraction/junk/overflow/above max/duplicate
+  and all incompatible legacy options) exits 2; `--run-tics 0001` exits 0 with
+  1/1/1/0; rejected `--frame-out` creates no file; headless opens no WAD/GUI.
+- Real Windows diagnostic window automation (message-driven native buttons and
+  titlebar/client checks): title exact `DoomPB 0.4.0 - M5-01 tic loop diagnostic`,
+  client 480x240, counters visibly change, `--run-tics 70 --tic-window`
+  auto-completes TICK_LIMIT exit 0; 350-tic window Pause button produced
+  `paused=[6/4]`, `after=[21/4]`, `pic=[valid, time=3]` unchanged over 15 paused
+  outer tics, Resume advanced to `[22/5]`, Close exited 0 USER_QUIT active5
+  paused17 leveltime5 picture4; separate close-during-pause exited 0 USER_QUIT
+  executed11 active3 paused8 picture2 with no forced tick jump. Evidence log
+  stored only in ignored `build/`.
+- Full regression: `scripts/test.ps1` **531/531** checks without IWAD and
+  **693/693** with owner IWAD, both exit 0. Existing M1-M4 suites, frozen
+  fixtures/hashes, five sweeps 288+288+288+576+576 = 2016 configurations, signed
+  angle rejection, bounded out-of-post counts, rollback/leak fix and static GUI
+  smoke (`--show-weapon E1M1`, `--show-planes E1M1`, 960x600, WM_CLOSE exit 0)
+  remain passing. Aggregate executable results **1,219 cases / 9,532 assertions
+  / 0 failures** without IWAD and **1,441 / 19,181 / 0** with owner IWAD (64
+  script-referenced executables, 21 optional owner-only modes; M2 owner 36/240
+  replaces synthetic 35/221 once; BEN4 synthetic 1/14 vs owner 1/24 once).
+- `--version` remains `DoomPB 0.4.0`. Linux x64 native runtime **NOT RUN**;
+  `bash -n scripts/build.sh` and `bash -n scripts/test.sh` pass under Git Bash
+  (syntax only, not Linux runtime verification). Context7 WAS USED
+  (`/websites/purebasic`) for `WaitWindowEvent(timeout)`/window API lookup and
+  verified with PB 6.41 compiler probes; official local PB 6.41 API listing/help
+  and real compiler/GUI were the fallback/verification.
+
+### Primary sources and deviations
+
+- Pinned `linuxdoom-1.10`, commit `a77dfb96cb91780ca334d0d4cfd86957558007e0`:
+  `doomdef.h` `TICRATE=35`; `i_system.c` `I_GetTime`; `d_main.c`
+  `D_DoomLoop`/`D_ProcessEvents`/`singletics`; `d_net.c` `NetUpdate`/
+  `TryRunTics`; `g_game.c` `G_Ticker` pause toggle/paused/gametic/
+  `levelstarttic`; `p_tick.c` `P_Ticker` early paused return and pre-increment
+  `P_UpdateSpecials` then `leveltime++`; `p_setup.c` `P_SetupLevel` resets
+  `leveltime=0`; `p_spec.c` `P_UpdateSpecials` uses current `leveltime`;
+  `d_ticcmd.h` signed-intent `forward`/`sidemove`, short
+  `angleturn`/`consistancy`, byte `chatchar`/`buttons` documented for M5-02 only.
+- Intentional M5-01 adaptations: modern monotonic Windows QPC clock instead of
+  `gettimeofday`; exact integer rational scheduler with cap 8/drop policy
+  instead of vanilla networking backup/timing code; no `maketic`, `ticdup`,
+  network, input/ticcmd generation, menu/demo/player/thinkers; pause parity is a
+  bounded pending toggle applied once at next admitted outer tic; picture
+  handoff records a timestamp only (no renderer tables in production clock
+  loop); Linux timer fails closed pending a verified native backend; diagnostic
+  window is separate from unchanged `Video.pbi`. Owner static renderer hashes
+  remain NOT LOCKED and original-C same-camera full frames remain REFERENCE
+  UNAVAILABLE as previously documented.
+
 ## [0.4.0] - prepared Windows x64 static renderer preview (owner commit/tag pending)
 
 Prepared static 320x200 indexed software renderer preview. This entry summarizes
